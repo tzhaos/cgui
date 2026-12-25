@@ -1,0 +1,10 @@
+build/
+.xmake/
+.vs/
+*.obj
+*.pdb
+*.ilk
+*.ifc
+*.exe
+*.lib
+*.dll
