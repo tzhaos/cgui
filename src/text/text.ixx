@@ -10,7 +10,7 @@ import :atlas;
 export namespace cgui {
 
 struct FontSpec {
-    std::string family = "Segoe UI";
+    std::string family = "Segoe UI Variable Text";
     FontWeight weight = FontWeight::Normal;
     bool italic = false;
 

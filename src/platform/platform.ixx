@@ -207,6 +207,7 @@ public:
     virtual float scale_factor() const noexcept = 0;
     virtual bool is_maximized() const noexcept = 0;
     virtual bool is_focused() const noexcept = 0;
+    virtual bool is_in_live_resize() const noexcept { return false; }
 
     virtual void set_title(std::string_view title) = 0;
     virtual void set_cursor(CursorStyle style) = 0;
@@ -236,6 +237,7 @@ public:
 
     virtual std::unique_ptr<PlatformWindow> open_window(const WindowOptions& options) = 0;
     virtual WindowAppearance appearance() const noexcept = 0;
+    virtual bool animations_enabled() const noexcept { return true; }
     virtual void set_clipboard_text(std::string_view text) = 0;
     virtual std::optional<std::string> clipboard_text() const = 0;
     virtual std::vector<std::string> prompt_for_paths(const PathPromptOptions& options) = 0;

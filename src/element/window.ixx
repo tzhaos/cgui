@@ -104,6 +104,19 @@ public:
     void* native_gpu_context() const noexcept { return renderer_ ? renderer_->native_device_context() : nullptr; }
 
     bool is_window_active() const noexcept { return window_active_; }
+    bool animations_enabled() const noexcept {
+        return app_.has_platform() ? app_.platform().animations_enabled() : true;
+    }
+    bool is_live_resizing() const noexcept {
+        if (platform_window_->is_in_live_resize()) {
+            return true;
+        }
+        if (last_resize_time_ != Clock::time_point{}) {
+            return (current_frame_time() - last_resize_time_) < std::chrono::milliseconds{48};
+        }
+        return false;
+    }
+    const Scene& scene() const noexcept { return scene_; }
     void set_clipboard_text(std::string_view text) { platform_window_->set_clipboard_text(text); }
     std::optional<std::string> clipboard_text() const { return platform_window_->clipboard_text(); }
 
@@ -665,8 +678,12 @@ private:
         cb.on_timer = [this] { run_due_tasks(); };
         cb.on_resize = [this](Size<Pixels>, float) {
             if (!renderer_) return;
+            last_resize_time_ = current_frame_time();
             renderer_->resize(platform_window_->drawable_size());
             refresh();
+            if (!scheduler_.drawing() && frame_count_ > 0) {
+                draw_frame();
+            }
         };
         cb.on_active_changed = [this](bool active) {
             if (window_active_ != active) {
@@ -750,6 +767,7 @@ private:
     std::vector<ScheduledTask> callbacks_;
     Clock::time_point armed_due_ = Clock::time_point::max();
     Clock::time_point frame_due_{};
+    Clock::time_point last_resize_time_{};
     std::optional<Clock::time_point> render_deadline_;
     FrameRequest timer_request_ = FrameRequest::Idle;
     bool can_repaint_ = false;
@@ -837,97 +855,5 @@ private:
     WindowId id_{};
     Entity<V> root_{};
 };
-
-inline Platform& App::platform() {
-    if (!platform_) platform_ = create_platform();
-    return *platform_;
-}
-
-inline void App::retire_managed_window(WindowId wid) {
-    const auto it = managed_windows_.find(wid.id);
-    if (it == managed_windows_.end()) {
-        return;
-    }
-    retired_windows_.push_back(std::move(it->second));
-    managed_windows_.erase(it);
-
-    auto alive = alive_flag_;
-    platform().post_to_foreground([this, alive]() {
-        if (*alive) {
-            retired_windows_.clear();
-        }
-    });
-
-    if (managed_windows_.empty() && quit_when_all_windows_closed_) {
-        platform().quit();
-    }
-}
-
-inline void App::close_window(WindowId id) {
-    if (Window* win = find_window(id)) win->close();
-}
-
-inline std::pair<WindowId, std::shared_ptr<Window>> App::create_window(const WindowOptions& options) {
-    Platform& plat = platform();
-    auto win = std::make_shared<Window>(plat.open_window(options), *this);
-    const WindowId wid{++next_window_id_};
-    managed_windows_.emplace(wid.id, win);
-    auto alive = alive_flag_;
-    win->set_managed_close_hook([this, alive, wid]() {
-        if (*alive) {
-            retire_managed_window(wid);
-        }
-    });
-    return {wid, std::move(win)};
-}
-
-inline WindowHandle<void> App::open_window(
-    const WindowOptions& options,
-    std::function<AnyElement(Window&)> render_fn) {
-    auto [wid, win] = create_window(options);
-    if (render_fn) {
-        win->set_root_render(std::move(render_fn));
-    }
-    return WindowHandle<void>{wid};
-}
-
-template <typename V, typename BuildFn>
-WindowHandle<V> App::open_window(const WindowOptions& options, BuildFn&& build_root_view) {
-    auto [wid, win] = create_window(options);
-
-    Entity<V> root;
-    if constexpr (std::is_invocable_r_v<Entity<V>, BuildFn, Window&, App&>) {
-        root = std::forward<BuildFn>(build_root_view)(*win, *this);
-    } else if constexpr (std::is_invocable_v<BuildFn, Window&, Context<V>&>) {
-        Window* win_ptr = win.get();
-        root = new_entity<V>([&](Context<V>& cx) -> V {
-            return std::forward<BuildFn>(build_root_view)(*win_ptr, cx);
-        });
-    } else {
-        root = new_entity<V>(std::forward<BuildFn>(build_root_view));
-    }
-
-    win->set_root_view(root);
-    return WindowHandle<V>{wid, root};
-}
-
-inline std::vector<std::string> App::prompt_for_paths(const PathPromptOptions& options) {
-    return platform().prompt_for_paths(options);
-}
-
-inline std::optional<std::string> App::prompt_for_new_path(const SavePathPromptOptions& options) {
-    return platform().prompt_for_new_path(options);
-}
-
-inline void App::run() {
-    platform().run();
-    retired_windows_.clear();
-}
-
-inline void App::quit() {
-    if (platform_) {
-        platform().quit();
-    }
-}
 
 } // namespace cgui

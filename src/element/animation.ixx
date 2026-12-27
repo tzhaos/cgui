@@ -3,6 +3,7 @@ export module cgui:animation;
 import std;
 
 import :geometry;
+import :color;
 import :layout;
 import :hitbox;
 import :element;
@@ -31,6 +32,26 @@ inline float ease_in_cubic(float t) noexcept {
     return t * t * t;
 }
 
+inline float ease_out_quart(float t) noexcept {
+    t = std::clamp(t, 0.0f, 1.0f);
+    const float u = 1.0f - t;
+    return 1.0f - u * u * u * u;
+}
+
+inline float ease_out_expo(float t) noexcept {
+    t = std::clamp(t, 0.0f, 1.0f);
+    return t >= 1.0f ? 1.0f : (1.0f - std::pow(2.0f, -10.0f * t));
+}
+
+inline float ease_in_out_cubic(float t) noexcept {
+    t = std::clamp(t, 0.0f, 1.0f);
+    if (t < 0.5f) {
+        return 4.0f * t * t * t;
+    }
+    const float u = -2.0f * t + 2.0f;
+    return 1.0f - (u * u * u) * 0.5f;
+}
+
 inline std::function<float(float)> pulsating_between(float lo, float hi) {
     return [lo, hi](float t) noexcept -> float {
         const float wave = 0.5f * (1.0f - std::cos(2.0f * std::numbers::pi_v<float> * t));
@@ -42,7 +63,10 @@ inline std::function<float(float)> pulsating_between(float lo, float hi) {
 
 using easing::ease_in_cubic;
 using easing::ease_in_out;
+using easing::ease_in_out_cubic;
 using easing::ease_out_cubic;
+using easing::ease_out_expo;
+using easing::ease_out_quart;
 using easing::linear;
 using easing::pulsating_between;
 
@@ -76,7 +100,88 @@ struct AnimationClockState {
     std::chrono::steady_clock::time_point start_time{};
 };
 
+struct FloatSpringState {
+    bool initialized = false;
+    float current = 0.0f;
+    float start_value = 0.0f;
+    float target = 0.0f;
+    float velocity = 0.0f;
+    std::chrono::steady_clock::time_point last_time{};
+};
+
+struct ColorAnimState {
+    bool initialized = false;
+    Hsla current{};
+    Hsla from{};
+    Hsla target{};
+    float progress = 1.0f;
+    std::chrono::steady_clock::time_point start_time{};
+};
+
+struct PresenceAnimState {
+    bool initialized = false;
+    std::uint64_t last_key = 0;
+    float progress = 1.0f;
+    std::chrono::steady_clock::time_point start_time{};
+};
+
+struct BoundsFlipState {
+    bool initialized = false;
+    Bounds<Pixels> prev_bounds{};
+    Point<Pixels> offset{};
+    float vel_x = 0.0f;
+    float vel_y = 0.0f;
+    std::chrono::steady_clock::time_point last_time{};
+};
+
+constexpr ElementId derive_anim_id(ElementId base, std::uint64_t salt) noexcept {
+    const std::uint64_t h = (base.hash ^ salt) * 0x9E3779B97F4A7C15ull;
+    return ElementId{h == 0 ? 1ull : h};
+}
+
+inline void step_critically_damped_spring(
+    float& current,
+    float& velocity,
+    float target,
+    float duration_sec,
+    float dt) noexcept {
+    const float omega = 4.6f / std::max(0.016f, duration_sec);
+    const float x0 = current - target;
+    const float v0 = velocity;
+    const float exp_term = std::exp(-omega * dt);
+    const float c = v0 + omega * x0;
+    current = target + exp_term * (x0 + c * dt);
+    velocity = exp_term * (v0 - c * omega * dt);
+}
+
+bool window_animations_enabled(const Window& window) noexcept;
+bool window_is_live_resizing(const Window& window) noexcept;
+
 } // namespace detail
+
+float animate_float(
+    Window& window,
+    ElementId id,
+    float target,
+    std::chrono::milliseconds duration = std::chrono::milliseconds{170});
+
+float animate_float(
+    Window& window,
+    std::string_view id,
+    float target,
+    std::chrono::milliseconds duration = std::chrono::milliseconds{170});
+
+Hsla animate_color(
+    Window& window,
+    ElementId id,
+    Hsla target,
+    std::chrono::milliseconds duration = std::chrono::milliseconds{150});
+
+float animate_presence(
+    Window& window,
+    ElementId id,
+    std::uint64_t key,
+    std::chrono::milliseconds duration = std::chrono::milliseconds{150});
 
 template <typename E>
 class AnimationElement {

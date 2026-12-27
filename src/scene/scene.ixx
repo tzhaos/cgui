@@ -189,6 +189,8 @@ public:
         batches_.clear();
         mask_stack_.clear();
         layer_stack_.clear();
+        offset_stack_.clear();
+        opacity_stack_.clear();
         next_sequence_ = 0;
         replayed_layers_ = 0;
     }
@@ -227,11 +229,46 @@ public:
         return layer_stack_.empty() ? 0 : layer_stack_.back();
     }
 
+    void push_offset(Point<ScaledPixels> delta) {
+        const Point<ScaledPixels> cur = current_offset();
+        offset_stack_.push_back(Point<ScaledPixels>{cur.x + delta.x, cur.y + delta.y});
+    }
+
+    void pop_offset() noexcept {
+        if (!offset_stack_.empty()) {
+            offset_stack_.pop_back();
+        }
+    }
+
+    Point<ScaledPixels> current_offset() const noexcept {
+        return offset_stack_.empty() ? Point<ScaledPixels>{ScaledPixels{0.0f}, ScaledPixels{0.0f}}
+                                     : offset_stack_.back();
+    }
+
+    void push_opacity(float alpha) {
+        opacity_stack_.push_back(current_opacity() * std::clamp(alpha, 0.0f, 1.0f));
+    }
+
+    void pop_opacity() noexcept {
+        if (!opacity_stack_.empty()) {
+            opacity_stack_.pop_back();
+        }
+    }
+
+    float current_opacity() const noexcept {
+        return opacity_stack_.empty() ? 1.0f : opacity_stack_.back();
+    }
+
     void push_content_mask(const ContentMask& mask) {
+        ContentMask shifted = mask;
+        const Point<ScaledPixels> off = current_offset();
+        shifted.bounds.origin = Point<ScaledPixels>{
+            mask.bounds.origin.x + off.x,
+            mask.bounds.origin.y + off.y};
         if (mask_stack_.empty()) {
-            mask_stack_.push_back(mask);
+            mask_stack_.push_back(shifted);
         } else {
-            mask_stack_.push_back(mask_stack_.back().intersect(mask));
+            mask_stack_.push_back(mask_stack_.back().intersect(shifted));
         }
     }
 
@@ -248,6 +285,12 @@ public:
     }
 
     DrawOrder insert_quad(Quad quad) {
+        const Point<ScaledPixels> off = current_offset();
+        quad.bounds.origin = Point<ScaledPixels>{quad.bounds.origin.x + off.x, quad.bounds.origin.y + off.y};
+        const float op = current_opacity();
+        quad.background.a *= op;
+        quad.background_end.a *= op;
+        quad.border_color.a *= op;
         assign_order(quad.order);
         apply_mask(quad.content_mask);
         quad.corner_radii = quad.corner_radii.clamp_radii_for_quad_size(quad.bounds.size);
@@ -256,6 +299,9 @@ public:
     }
 
     DrawOrder insert_shadow(Shadow shadow) {
+        const Point<ScaledPixels> off = current_offset();
+        shadow.bounds.origin = Point<ScaledPixels>{shadow.bounds.origin.x + off.x, shadow.bounds.origin.y + off.y};
+        shadow.color.a *= current_opacity();
         assign_order(shadow.order);
         apply_mask(shadow.content_mask);
         shadow.corner_radii = shadow.corner_radii.clamp_radii_for_quad_size(shadow.bounds.size);
@@ -268,6 +314,12 @@ public:
             return make_draw_order(current_layer(), next_sequence_);
         }
         path.vertices.resize(path.vertices.size() - path.vertices.size() % 3);
+        const Point<ScaledPixels> off = current_offset();
+        const float op = current_opacity();
+        for (auto& v : path.vertices) {
+            v.position = Point<ScaledPixels>{v.position.x + off.x, v.position.y + off.y};
+            v.color.a *= op;
+        }
         assign_order(path.order);
         apply_mask(path.content_mask);
         paths_.push_back(std::move(path));
@@ -275,6 +327,10 @@ public:
     }
 
     DrawOrder insert_underline(Underline underline) {
+        const Point<ScaledPixels> off = current_offset();
+        underline.bounds.origin = Point<ScaledPixels>{
+            underline.bounds.origin.x + off.x, underline.bounds.origin.y + off.y};
+        underline.color.a *= current_opacity();
         assign_order(underline.order);
         apply_mask(underline.content_mask);
         underlines_.push_back(underline);
@@ -282,6 +338,9 @@ public:
     }
 
     DrawOrder insert_monochrome_sprite(MonochromeSprite sprite) {
+        const Point<ScaledPixels> off = current_offset();
+        sprite.bounds.origin = Point<ScaledPixels>{sprite.bounds.origin.x + off.x, sprite.bounds.origin.y + off.y};
+        sprite.color.a *= current_opacity();
         assign_order(sprite.order);
         apply_mask(sprite.content_mask);
         mono_sprites_.push_back(sprite);
@@ -289,6 +348,9 @@ public:
     }
 
     DrawOrder insert_subpixel_sprite(SubpixelSprite sprite) {
+        const Point<ScaledPixels> off = current_offset();
+        sprite.bounds.origin = Point<ScaledPixels>{sprite.bounds.origin.x + off.x, sprite.bounds.origin.y + off.y};
+        sprite.color.a *= current_opacity();
         assign_order(sprite.order);
         apply_mask(sprite.content_mask);
         subpixel_sprites_.push_back(sprite);
@@ -296,6 +358,9 @@ public:
     }
 
     DrawOrder insert_polychrome_sprite(PolychromeSprite sprite) {
+        const Point<ScaledPixels> off = current_offset();
+        sprite.bounds.origin = Point<ScaledPixels>{sprite.bounds.origin.x + off.x, sprite.bounds.origin.y + off.y};
+        sprite.opacity *= current_opacity();
         assign_order(sprite.order);
         apply_mask(sprite.content_mask);
         sprite.corner_radii = sprite.corner_radii.clamp_radii_for_quad_size(sprite.bounds.size);
@@ -307,6 +372,9 @@ public:
         if (!ext.native_srv && !ext.fallback_tile.valid()) {
             return make_draw_order(current_layer(), next_sequence_);
         }
+        const Point<ScaledPixels> off = current_offset();
+        ext.bounds.origin = Point<ScaledPixels>{ext.bounds.origin.x + off.x, ext.bounds.origin.y + off.y};
+        ext.opacity *= current_opacity();
         assign_order(ext.order);
         apply_mask(ext.content_mask);
         ext.corner_radii = ext.corner_radii.clamp_radii_for_quad_size(ext.bounds.size);
@@ -446,6 +514,8 @@ private:
     std::vector<PrimitiveBatch> batches_;
     std::vector<ContentMask> mask_stack_;
     std::vector<std::int32_t> layer_stack_;
+    std::vector<Point<ScaledPixels>> offset_stack_;
+    std::vector<float> opacity_stack_;
     std::uint32_t next_sequence_ = 0;
     std::uint32_t replayed_layers_ = 0;
 };

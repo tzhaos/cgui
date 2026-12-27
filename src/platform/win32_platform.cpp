@@ -285,6 +285,7 @@ public:
     }
 
     bool is_focused() const noexcept override { return focused_; }
+    bool is_in_live_resize() const noexcept override { return in_sizemove_; }
 
     void set_title(std::string_view title) override {
         if (hwnd_) {
@@ -672,6 +673,15 @@ private:
                 }
                 return 0;
             }
+            case WM_ENTERSIZEMOVE: {
+                in_sizemove_ = true;
+                break;
+            }
+            case WM_EXITSIZEMOVE: {
+                in_sizemove_ = false;
+                request_frame();
+                break;
+            }
             case WM_SIZE: {
                 update_metrics();
                 const bool was_minimized = minimized_;
@@ -919,6 +929,7 @@ private:
     wchar_t pending_surrogate_ = 0;
     bool tracking_mouse_ = false;
     bool minimized_ = false;
+    bool in_sizemove_ = false;
     bool borderless_ = true;
     bool resizable_ = true;
     bool focused_ = false;
@@ -1000,6 +1011,12 @@ public:
             return WindowAppearance::Light;
         }
         return WindowAppearance::Dark;
+    }
+
+    bool animations_enabled() const noexcept override {
+        BOOL anim = TRUE;
+        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &anim, 0);
+        return anim != FALSE;
     }
 
     void set_clipboard_text(std::string_view text) override { win32_write_clipboard(msg_hwnd_, text); }

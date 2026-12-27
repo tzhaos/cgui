@@ -599,6 +599,15 @@ public:
         (void)factory_.As(&factory2_);
         (void)factory_->CreateRenderingParams(&rendering_params_);
 
+        ComPtr<IDWriteFontCollection> sys_fonts;
+        if (SUCCEEDED(factory_->GetSystemFontCollection(&sys_fonts, FALSE)) && sys_fonts) {
+            UINT32 idx = 0;
+            BOOL exists = FALSE;
+            if (SUCCEEDED(sys_fonts->FindFamilyName(L"Segoe UI Variable Text", &idx, &exists)) && exists) {
+                has_segoe_var_text_ = true;
+            }
+        }
+
         wchar_t locale_buf[LOCALE_NAME_MAX_LENGTH] = {};
         if (GetUserDefaultLocaleName(locale_buf, LOCALE_NAME_MAX_LENGTH) > 0 && locale_buf[0] != L'\0') {
             default_locale_ = locale_buf;
@@ -781,7 +790,14 @@ private:
             return &formats_.front();
         }
         FormatEntry entry{style.font, style.font_size, cjk, wrap, {}, {}};
-        const auto family = utf8_to_wide(style.font.family.empty() ? "Segoe UI" : style.font.family);
+        std::wstring family;
+        if (style.font.family.empty() ||
+            style.font.family == "Segoe UI Variable Text" ||
+            style.font.family == "Segoe UI Variable") {
+            family = has_segoe_var_text_ ? L"Segoe UI Variable Text" : L"Segoe UI";
+        } else {
+            family = utf8_to_wide(style.font.family);
+        }
         const auto result = factory_->CreateTextFormat(
             family.c_str(), nullptr, to_dwrite_weight(style.font.weight),
             style.font.italic ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL,
@@ -955,6 +971,7 @@ private:
     ComPtr<IDWriteFactory> factory_;
     ComPtr<IDWriteFactory2> factory2_;
     ComPtr<IDWriteRenderingParams> rendering_params_;
+    bool has_segoe_var_text_ = false;
     std::wstring default_locale_ = L"en-US";
     std::uint64_t atlas_generation_ = 0;
     std::size_t cached_bytes_ = 0;

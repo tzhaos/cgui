@@ -84,6 +84,10 @@ struct Hsla {
         return Hsla{h, s, l, std::clamp(new_alpha, 0.0f, 1.0f)};
     }
 
+    constexpr Hsla with_alpha(float new_alpha) const noexcept {
+        return Hsla{h, s, l, std::clamp(new_alpha, 0.0f, 1.0f)};
+    }
+
     constexpr Hsla lighten(float amount) const noexcept {
         return Hsla{h, s, std::clamp(l + amount, 0.0f, 1.0f), a};
     }
@@ -91,6 +95,38 @@ struct Hsla {
     constexpr Hsla darken(float amount) const noexcept {
         return Hsla{h, s, std::clamp(l - amount, 0.0f, 1.0f), a};
     }
+
+    constexpr Hsla saturate(float amount) const noexcept {
+        return Hsla{h, std::clamp(s + amount, 0.0f, 1.0f), l, a};
+    }
+
+    constexpr Hsla desaturate(float amount) const noexcept {
+        return Hsla{h, std::clamp(s - amount, 0.0f, 1.0f), l, a};
+    }
+
+    constexpr Hsla mix(Hsla other, float t) const noexcept {
+        const float u = std::clamp(t, 0.0f, 1.0f);
+        const bool a_gray = s <= 1e-6f;
+        const bool b_gray = other.s <= 1e-6f;
+        float hh = h;
+        if (a_gray && !b_gray) {
+            hh = other.h;
+        } else if (!a_gray && !b_gray) {
+            float dh = other.h - h;
+            if (dh > 0.5f) dh -= 1.0f;
+            if (dh < -0.5f) dh += 1.0f;
+            hh = h + dh * u;
+            if (hh < 0.0f) hh += 1.0f;
+            if (hh >= 1.0f) hh -= 1.0f;
+        }
+        return Hsla{
+            hh,
+            std::clamp(s + (other.s - s) * u, 0.0f, 1.0f),
+            std::clamp(l + (other.l - l) * u, 0.0f, 1.0f),
+            std::clamp(a + (other.a - a) * u, 0.0f, 1.0f)};
+    }
+
+    constexpr bool is_dark() const noexcept { return l < 0.5f; }
 
     Rgba to_rgba() const noexcept {
         const float hue = h - std::floor(h);

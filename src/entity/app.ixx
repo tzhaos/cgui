@@ -68,6 +68,11 @@ private:
 
 namespace detail {
 
+template <typename Win, typename V>
+void attach_window_root_view(Win& win, const Entity<V>& root) {
+    win.set_root_view(root);
+}
+
 struct EntityToken {
     EntityId id{};
     std::function<void(EntityId)> on_drop;
@@ -383,7 +388,24 @@ public:
     bool has_platform() const noexcept { return platform_ != nullptr; }
 
     template <typename V, typename BuildFn>
-    WindowHandle<V> open_window(const WindowOptions& options, BuildFn&& build_root_view);
+    WindowHandle<V> open_window(const WindowOptions& options, BuildFn&& build_root_view) {
+        auto [wid, win] = create_window(options);
+
+        Entity<V> root;
+        if constexpr (std::is_invocable_r_v<Entity<V>, BuildFn, Window&, App&>) {
+            root = std::forward<BuildFn>(build_root_view)(*win, *this);
+        } else if constexpr (std::is_invocable_v<BuildFn, Window&, Context<V>&>) {
+            Window* win_ptr = win.get();
+            root = new_entity<V>([&](Context<V>& cx) -> V {
+                return std::forward<BuildFn>(build_root_view)(*win_ptr, cx);
+            });
+        } else {
+            root = new_entity<V>(std::forward<BuildFn>(build_root_view));
+        }
+
+        detail::attach_window_root_view(*win, root);
+        return WindowHandle<V>{wid, root};
+    }
 
     WindowHandle<void> open_window(const WindowOptions& options, std::function<AnyElement(Window&)> render_fn);
 

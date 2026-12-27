@@ -146,6 +146,11 @@ struct DivData {
     std::vector<ActionBinding> action_bindings;
     std::vector<AnyElement> children;
 
+    Point<Pixels> paint_offset{};
+    bool animate_layout_bounds = false;
+    std::chrono::milliseconds animate_layout_duration{175};
+    Point<Pixels> resolved_flip_offset{};
+
     bool is_scroll_container() const noexcept {
         return style.overflow_x == Overflow::Scroll || style.overflow_y == Overflow::Scroll;
     }
@@ -239,6 +244,63 @@ struct DivData {
     void prepaint(Bounds<Pixels> bounds, FrameContext& cx) {
         if (style.display == Display::None) {
             return;
+        }
+
+        resolved_flip_offset = {};
+        if (animate_layout_bounds && element_id.valid()) {
+            const ElementId flip_id = detail::derive_anim_id(element_id, 0x464C49505F424E44ull);
+            auto& st = cx.element_state<detail::BoundsFlipState>(flip_id);
+            const auto now = cx.frame_time();
+            if (!st.initialized || !detail::window_animations_enabled(cx.window())) {
+                st.initialized = true;
+                st.prev_bounds = bounds;
+                st.offset = {};
+                st.vel_x = 0.0f;
+                st.vel_y = 0.0f;
+                st.last_time = now;
+            } else {
+                float dx = st.prev_bounds.origin.x.value - bounds.origin.x.value;
+                float dy = st.prev_bounds.origin.y.value - bounds.origin.y.value;
+                st.prev_bounds = bounds;
+
+                // Anti-Jelly Live Resize Filter: ignore pure horizontal stretch/shift during live drag
+                // unless the element actually wrapped across rows (|dy| >= 8px).
+                if (detail::window_is_live_resizing(cx.window()) && std::abs(dy) < 8.0f) {
+                    dx = 0.0f;
+                    dy = 0.0f;
+                }
+
+                const bool triggered = (std::abs(dx) > 0.5f || std::abs(dy) > 0.5f);
+                const bool was_at_rest =
+                    std::abs(st.offset.x.value) <= 0.35f && std::abs(st.offset.y.value) <= 0.35f &&
+                    std::abs(st.vel_x) <= 1.0f && std::abs(st.vel_y) <= 1.0f;
+                if (triggered) {
+                    st.offset.x.value = std::clamp(st.offset.x.value + dx, -600.0f, 600.0f);
+                    st.offset.y.value = std::clamp(st.offset.y.value + dy, -600.0f, 600.0f);
+                }
+
+                const double raw_dt = std::chrono::duration<double>(now - st.last_time).count();
+                if (raw_dt > 0.0) {
+                    const float dt = (raw_dt > 0.25 && triggered && was_at_rest)
+                                         ? 0.016f
+                                         : static_cast<float>(std::clamp(raw_dt, 0.0005, 0.050));
+                    const float dur_sec =
+                        std::max(0.016f, static_cast<float>(animate_layout_duration.count()) * 0.001f);
+                    detail::step_critically_damped_spring(st.offset.x.value, st.vel_x, 0.0f, dur_sec, dt);
+                    detail::step_critically_damped_spring(st.offset.y.value, st.vel_y, 0.0f, dur_sec, dt);
+                    st.last_time = now;
+                }
+
+                if (std::abs(st.offset.x.value) > 0.35f || std::abs(st.offset.y.value) > 0.35f ||
+                    std::abs(st.vel_x) > 1.0f || std::abs(st.vel_y) > 1.0f) {
+                    resolved_flip_offset = st.offset;
+                    cx.request_next_animation_frame();
+                } else {
+                    st.offset = {};
+                    st.vel_x = 0.0f;
+                    st.vel_y = 0.0f;
+                }
+            }
         }
 
         const bool pushed_z = (style.z_index != 0) && (cx.input() != nullptr);
@@ -601,6 +663,20 @@ struct DivData {
         }
 
         const float scale = cx.scale_factor();
+        const Point<Pixels> total_offset{
+            px(paint_offset.x.value + resolved_flip_offset.x.value),
+            px(paint_offset.y.value + resolved_flip_offset.y.value)};
+        const bool pushed_offset =
+            std::abs(total_offset.x.value) > 0.05f || std::abs(total_offset.y.value) > 0.05f;
+        if (pushed_offset) {
+            cx.scene().push_offset(total_offset.scale(scale));
+        }
+
+        const bool pushed_opacity = effective.opacity < 0.9999f;
+        if (pushed_opacity) {
+            cx.scene().push_opacity(effective.opacity);
+        }
+
         const Bounds<ScaledPixels> scaled_bounds = bounds.scale(scale);
         const Corners<ScaledPixels> scaled_radii =
             effective.corner_radii.scale(scale).clamp_radii_for_quad_size(scaled_bounds.size);
@@ -612,7 +688,7 @@ struct DivData {
             sh.bounds = sb.scale(scale);
             sh.corner_radii = scaled_radii;
             sh.blur_radius = bs.blur_radius.scale(scale);
-            sh.color = bs.color.opacity(effective.opacity).to_rgba();
+            sh.color = bs.color.to_rgba();
             cx.scene().insert_shadow(sh);
         }
 
@@ -627,15 +703,15 @@ struct DivData {
             q.corner_radii = scaled_radii;
             q.background = Rgba{0.0f, 0.0f, 0.0f, 0.0f};
             if (has_bg) {
-                q.background = effective.background->opacity(effective.opacity).to_rgba();
+                q.background = effective.background->to_rgba();
                 if (effective.background_end.has_value()) {
-                    q.background_end = effective.background_end->opacity(effective.opacity).to_rgba();
+                    q.background_end = effective.background_end->to_rgba();
                     q.has_gradient = true;
                     q.gradient_angle_rad = effective.gradient_angle_rad;
                 }
             }
             if (has_border && !split_border) {
-                q.border_color = effective.border_color->opacity(effective.opacity).to_rgba();
+                q.border_color = effective.border_color->to_rgba();
                 q.border_widths = effective.border_widths.scale(scale);
             }
             cx.scene().insert_quad(q);
@@ -685,9 +761,15 @@ struct DivData {
             bq.bounds = scaled_bounds;
             bq.corner_radii = scaled_radii;
             bq.background = Rgba{0.0f, 0.0f, 0.0f, 0.0f};
-            bq.border_color = effective.border_color->opacity(effective.opacity).to_rgba();
+            bq.border_color = effective.border_color->to_rgba();
             bq.border_widths = effective.border_widths.scale(scale);
             cx.scene().insert_quad(bq);
+        }
+        if (pushed_opacity) {
+            cx.scene().pop_opacity();
+        }
+        if (pushed_offset) {
+            cx.scene().pop_offset();
         }
         if (pushed_z) {
             cx.scene().pop_layer();
@@ -705,6 +787,12 @@ public:
     template <typename Self>
     Self&& occlude(this Self&& self, bool value = true) noexcept {
         self.div_data().opaque_hitbox = value;
+        return std::forward<Self>(self);
+    }
+
+    template <typename Self>
+    Self&& paint_offset(this Self&& self, Point<Pixels> delta) noexcept {
+        self.div_data().paint_offset = delta;
         return std::forward<Self>(self);
     }
 
@@ -1081,6 +1169,15 @@ public:
     template <typename Self>
     Self&& scrollbar_color(this Self&& self, Hsla color) noexcept {
         self.data_.scrollbar_color = color;
+        return std::forward<Self>(self);
+    }
+
+    template <typename Self>
+    Self&& animate_bounds(
+        this Self&& self,
+        std::chrono::milliseconds dur = std::chrono::milliseconds{175}) noexcept {
+        self.data_.animate_layout_bounds = true;
+        self.data_.animate_layout_duration = dur;
         return std::forward<Self>(self);
     }
 
