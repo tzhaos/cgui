@@ -1,5 +1,8 @@
 # cgui
 
+[![CI](https://github.com/tzhaos/cgui/actions/workflows/ci.yml/badge.svg)](https://github.com/tzhaos/cgui/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 **cgui** is a modular C++23 immediate/retained hybrid desktop GUI framework inspired by GPUI, built with C++23 Named Modules (`export module cgui;`), Flexbox layout (Yoga), DirectWrite + Direct2D vector/text shaping, and five interchangeable rendering backends (`D3D11`, `D3D12`, `Vulkan`, `OpenGL`, and a SIMD-friendly `CPU` software rasterizer).
 
 ---
