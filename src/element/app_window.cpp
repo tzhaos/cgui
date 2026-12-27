@@ -263,4 +263,138 @@ float animate_presence(
     return result;
 }
 
+namespace scroll_detail {
+
+namespace {
+
+struct VerticalScrollbarDrag {
+    ScrollHandle handle;
+    float origin_y = 0.0f;
+    float track_size = 1.0f;
+    float max_scroll = 1.0f;
+    float grab_offset = 0.0f;
+
+    void apply(float pointer_y) noexcept {
+        const float desired_top = pointer_y - grab_offset - (origin_y + 4.0f);
+        const float t = std::clamp(desired_top / track_size, 0.0f, 1.0f);
+        handle.set_offset(Point<Pixels>{handle.offset().x, Pixels{t * max_scroll}});
+    }
+
+    void operator()(const MouseMoveEvent& mev, Bounds<Pixels>, Window&, App&) noexcept {
+        apply(mev.position.y.value);
+    }
+};
+
+struct VerticalScrollbarMouseDown {
+    ScrollHandle handle;
+    Bounds<Pixels> viewport;
+    ScrollbarGeometry geom;
+    FrameInput* inp = nullptr;
+
+    void operator()(const MouseDownEvent& ev, Window&, App&) const {
+        if (ev.button != MouseButton::Left || !inp) {
+            return;
+        }
+        ev.stop_propagation();
+        inp->click_target_claimed = true;
+        const float click_y = ev.position.y.value;
+        const bool on_thumb = click_y >= geom.thumb_pos && click_y <= (geom.thumb_pos + geom.thumb_size);
+        const float grab_offset = on_thumb ? (click_y - geom.thumb_pos) : (geom.thumb_size * 0.5f);
+        VerticalScrollbarDrag drag{
+            handle,
+            viewport.origin.y.value,
+            geom.track_size,
+            geom.max_scroll,
+            grab_offset,
+        };
+        if (!on_thumb) {
+            drag.apply(click_y);
+        }
+        std::function<void(const MouseMoveEvent&, Bounds<Pixels>, Window&, App&)> drag_fn{std::move(drag)};
+        inp->begin_drag(geom.track_bounds, CursorStyle::PointingHand, std::move(drag_fn));
+    }
+};
+
+struct HorizontalScrollbarDrag {
+    ScrollHandle handle;
+    float origin_x = 0.0f;
+    float track_size = 1.0f;
+    float max_scroll = 1.0f;
+    float grab_offset = 0.0f;
+
+    void apply(float pointer_x) noexcept {
+        const float desired_left = pointer_x - grab_offset - (origin_x + 4.0f);
+        const float t = std::clamp(desired_left / track_size, 0.0f, 1.0f);
+        handle.set_offset(Point<Pixels>{Pixels{t * max_scroll}, handle.offset().y});
+    }
+
+    void operator()(const MouseMoveEvent& mev, Bounds<Pixels>, Window&, App&) noexcept {
+        apply(mev.position.x.value);
+    }
+};
+
+struct HorizontalScrollbarMouseDown {
+    ScrollHandle handle;
+    Bounds<Pixels> viewport;
+    ScrollbarGeometry geom;
+    FrameInput* inp = nullptr;
+
+    void operator()(const MouseDownEvent& ev, Window&, App&) const {
+        if (ev.button != MouseButton::Left || !inp) {
+            return;
+        }
+        ev.stop_propagation();
+        inp->click_target_claimed = true;
+        const float click_x = ev.position.x.value;
+        const bool on_thumb = click_x >= geom.thumb_pos && click_x <= (geom.thumb_pos + geom.thumb_size);
+        const float grab_offset = on_thumb ? (click_x - geom.thumb_pos) : (geom.thumb_size * 0.5f);
+        HorizontalScrollbarDrag drag{
+            handle,
+            viewport.origin.x.value,
+            geom.track_size,
+            geom.max_scroll,
+            grab_offset,
+        };
+        if (!on_thumb) {
+            drag.apply(click_x);
+        }
+        std::function<void(const MouseMoveEvent&, Bounds<Pixels>, Window&, App&)> drag_fn{std::move(drag)};
+        inp->begin_drag(geom.track_bounds, CursorStyle::PointingHand, std::move(drag_fn));
+    }
+};
+
+} // namespace
+
+HitboxId register_scrollbar_drag(
+    FrameInput& inp,
+    Bounds<Pixels> viewport,
+    ScrollHandle handle) {
+    const auto g = compute_vertical_scrollbar(viewport, handle);
+    if (!g.visible) {
+        return {};
+    }
+    const HitboxId track_hit = inp.hitboxes.insert(g.track_bounds, true, CursorStyle::PointingHand);
+    std::function<void(const MouseDownEvent&, Window&, App&)> md_fn{
+        VerticalScrollbarMouseDown{std::move(handle), viewport, g, &inp}};
+    inp.mouse_down_listeners.push_back(MouseDownListener{track_hit, DispatchPhase::Bubble, std::move(md_fn)});
+    return track_hit;
+}
+
+HitboxId register_horizontal_scrollbar_drag(
+    FrameInput& inp,
+    Bounds<Pixels> viewport,
+    ScrollHandle handle) {
+    const auto g = compute_horizontal_scrollbar(viewport, handle);
+    if (!g.visible) {
+        return {};
+    }
+    const HitboxId track_hit = inp.hitboxes.insert(g.track_bounds, true, CursorStyle::PointingHand);
+    std::function<void(const MouseDownEvent&, Window&, App&)> md_fn{
+        HorizontalScrollbarMouseDown{std::move(handle), viewport, g, &inp}};
+    inp.mouse_down_listeners.push_back(MouseDownListener{track_hit, DispatchPhase::Bubble, std::move(md_fn)});
+    return track_hit;
+}
+
+} // namespace scroll_detail
+
 } // namespace cgui

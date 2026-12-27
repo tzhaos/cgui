@@ -599,6 +599,40 @@ public:
         (void)factory_.As(&factory2_);
         (void)factory_->CreateRenderingParams(&rendering_params_);
 
+        if (factory2_) {
+            ComPtr<IDWriteFontFallbackBuilder> builder;
+            if (SUCCEEDED(factory2_->CreateFontFallbackBuilder(&builder)) && builder) {
+                static constexpr DWRITE_UNICODE_RANGE kCjkRanges[] = {
+                    {0x2E80u, 0x2FDFu},
+                    {0x3000u, 0x303Fu},
+                    {0x3100u, 0x312Fu},
+                    {0x3200u, 0x9FFFu},
+                    {0xF900u, 0xFAFFu},
+                    {0xFE30u, 0xFE4Fu},
+                    {0xFF00u, 0xFFEFu},
+                    {0x20000u, 0x2FA1Fu},
+                };
+                const wchar_t* kCjkFamilies[] = {
+                    L"Microsoft YaHei UI",
+                    L"Microsoft YaHei",
+                };
+                (void)builder->AddMapping(
+                    kCjkRanges,
+                    static_cast<UINT32>(std::size(kCjkRanges)),
+                    kCjkFamilies,
+                    static_cast<UINT32>(std::size(kCjkFamilies)),
+                    nullptr,
+                    nullptr,
+                    nullptr,
+                    1.0f);
+                ComPtr<IDWriteFontFallback> sys_fb;
+                if (SUCCEEDED(factory2_->GetSystemFontFallback(&sys_fb)) && sys_fb) {
+                    (void)builder->AddMappings(sys_fb.Get());
+                }
+                (void)builder->CreateFontFallback(&ui_cjk_fallback_);
+            }
+        }
+
         ComPtr<IDWriteFontCollection> sys_fonts;
         if (SUCCEEDED(factory_->GetSystemFontCollection(&sys_fonts, FALSE)) && sys_fonts) {
             UINT32 idx = 0;
@@ -804,6 +838,12 @@ private:
             DWRITE_FONT_STRETCH_NORMAL, std::max(1.0f, style.font_size.value),
             cjk ? L"zh-CN" : default_locale_.c_str(), &entry.format);
         if (FAILED(result)) return nullptr;
+        if (ui_cjk_fallback_) {
+            ComPtr<IDWriteTextFormat1> fmt1;
+            if (SUCCEEDED(entry.format.As(&fmt1)) && fmt1) {
+                (void)fmt1->SetFontFallback(ui_cjk_fallback_.Get());
+            }
+        }
         entry.format->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
         if (formats_.size() == 32) formats_.pop_back();
         formats_.push_front(std::move(entry));
@@ -971,6 +1011,7 @@ private:
     ComPtr<IDWriteFactory> factory_;
     ComPtr<IDWriteFactory2> factory2_;
     ComPtr<IDWriteRenderingParams> rendering_params_;
+    ComPtr<IDWriteFontFallback> ui_cjk_fallback_;
     bool has_segoe_var_text_ = false;
     std::wstring default_locale_ = L"en-US";
     std::uint64_t atlas_generation_ = 0;
