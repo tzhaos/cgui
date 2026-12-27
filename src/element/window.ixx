@@ -88,7 +88,7 @@ public:
     }
     bool set_renderer_backend(RendererBackend backend) {
         if (platform_window_->renderer_preference() == backend && renderer_) {
-            return backend == RendererBackend::Automatic || renderer_->backend() == backend;
+            return backend == RendererBackend::Auto || renderer_->backend() == backend;
         }
         platform_window_->set_renderer_preference(backend);
         renderer_.reset();
@@ -97,7 +97,7 @@ public:
         }
         renderer_ = create_renderer(*platform_window_);
         refresh();
-        return renderer_ && (backend == RendererBackend::Automatic || renderer_->backend() == backend);
+        return renderer_ && (backend == RendererBackend::Auto || renderer_->backend() == backend);
     }
     bool read_frame(const FrameReader& reader) { return renderer_ && renderer_->read_frame(reader); }
     void* native_gpu_device() const noexcept { return renderer_ ? renderer_->native_device() : nullptr; }

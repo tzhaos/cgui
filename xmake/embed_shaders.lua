@@ -29,17 +29,69 @@ local function embed(lines, name, file)
     table.insert(lines, "};")
 end
 
+local function find_host_dxc(project)
+    local pkg = project.required_package("directxshadercompiler")
+    if pkg and pkg:installdir() then
+        local candidate = path.join(pkg:installdir(), "bin", is_host("windows") and "dxc.exe" or "dxc")
+        if os.isfile(candidate) then
+            return candidate
+        end
+    end
+
+    local exe_name = is_host("windows") and "dxc.exe" or "dxc"
+    local search_patterns = {}
+
+    local xmake_pkgdir = os.getenv("XMAKE_PKG_INSTALLDIR")
+    if xmake_pkgdir and #xmake_pkgdir > 0 then
+        table.insert(search_patterns, path.join(xmake_pkgdir, "d", "directxshadercompiler", "**", exe_name))
+    end
+    local local_appdata = os.getenv("LOCALAPPDATA")
+    if local_appdata and #local_appdata > 0 then
+        table.insert(search_patterns, path.join(local_appdata, ".xmake", "packages", "d", "directxshadercompiler", "**", exe_name))
+    end
+    local vulkan_sdk = os.getenv("VULKAN_SDK")
+    if vulkan_sdk and #vulkan_sdk > 0 then
+        table.insert(search_patterns, path.join(vulkan_sdk, "Bin", exe_name))
+        table.insert(search_patterns, path.join(vulkan_sdk, "bin", exe_name))
+    end
+    if is_host("windows") then
+        table.insert(search_patterns, "C:/VulkanSDK/*/Bin/dxc.exe")
+        table.insert(search_patterns, "C:/Program Files (x86)/Windows Kits/10/bin/*/x64/dxc.exe")
+    end
+
+    for _, pattern in ipairs(search_patterns) do
+        local matches = os.files(pattern)
+        if matches and #matches > 0 then
+            table.sort(matches)
+            return matches[#matches]
+        end
+    end
+
+    import("lib.detect.find_tool")
+    local tool = find_tool("dxc")
+    if tool and tool.program and os.isfile(tool.program) then
+        return tool.program
+    end
+
+    raise("cgui: host dxc compiler not found for SPIR-V shader compilation (checked xmake directxshadercompiler package, VULKAN_SDK, Windows SDK, PATH)")
+end
+
 function main(project_dir, target)
     import("core.project.depend")
     import("core.project.project")
-    local vcvars = target:toolchain("msvc"):config("vcvars")
-    local fxc = path.join(vcvars.WindowsSdkDir, "bin", vcvars.WindowsSDKVersion, "x64", "fxc.exe")
-    local dxc = path.join(project.required_package("directxshadercompiler"):installdir(), "bin", "dxc.exe")
+    local dxc = find_host_dxc(project)
+    local fxc = nil
+    local formats = {"spirv"}
+    if target:is_plat("windows") then
+        local vcvars = target:toolchain("msvc"):config("vcvars")
+        fxc = path.join(vcvars.WindowsSdkDir, "bin", vcvars.WindowsSDKVersion, "x64", "fxc.exe")
+        formats = {"dxbc", "dxil", "spirv"}
+    end
     local outdir = path.join(target:autogendir(), "shaders")
     local script = path.join(project_dir, "xmake", "embed_shaders.lua")
     local shared = path.join(project_dir, "shaders", "globals.hlsli")
     os.mkdir(outdir)
-    for _, format in ipairs({"dxbc", "dxil", "spirv"}) do
+    for _, format in ipairs(formats) do
         local compiler = format == "dxbc" and fxc or dxc
         local binaries = {}
         for _, name in ipairs(pipelines) do
@@ -52,7 +104,7 @@ function main(project_dir, target)
                 table.insert(binaries, binary)
             end
         end
-        local header = path.join(outdir, "gui_" .. format .. ".hpp")
+        local header = path.join(outdir, "cgui_" .. format .. ".hpp")
         depend.on_changed(function ()
             local lines = {"#pragma once", "#include <cstdint>", "#include <span>", "namespace cgui::" .. format .. " {",
                            "struct Pair { std::span<const std::uint32_t> vertex, pixel; };"}

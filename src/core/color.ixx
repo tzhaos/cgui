@@ -13,7 +13,8 @@ struct Rgba {
     float a = 1.0f;
 
     constexpr Rgba() noexcept = default;
-    constexpr Rgba(float r_, float g_, float b_, float a_ = 1.0f) noexcept : r(r_), g(g_), b(b_), a(a_) {}
+    constexpr Rgba(float red, float green, float blue, float alpha = 1.0f) noexcept
+        : r(red), g(green), b(blue), a(alpha) {}
 
     constexpr bool operator==(const Rgba&) const noexcept = default;
 
@@ -70,7 +71,8 @@ struct Hsla {
     float a = 1.0f; // [0, 1]
 
     constexpr Hsla() noexcept = default;
-    constexpr Hsla(float h_, float s_, float l_, float a_ = 1.0f) noexcept : h(h_), s(s_), l(l_), a(a_) {}
+    constexpr Hsla(float hue, float saturation, float lightness, float alpha = 1.0f) noexcept
+        : h(hue), s(saturation), l(lightness), a(alpha) {}
 
     constexpr bool operator==(const Hsla&) const noexcept = default;
 
@@ -78,10 +80,6 @@ struct Hsla {
 
     constexpr Hsla opacity(float factor) const noexcept {
         return Hsla{h, s, l, std::clamp(a * factor, 0.0f, 1.0f)};
-    }
-
-    constexpr Hsla alpha(float new_alpha) const noexcept {
-        return Hsla{h, s, l, std::clamp(new_alpha, 0.0f, 1.0f)};
     }
 
     constexpr Hsla with_alpha(float new_alpha) const noexcept {

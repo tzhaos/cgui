@@ -7,7 +7,6 @@ import :color;
 import :app;
 import :platform;
 import :style;
-import :styled;
 import :layout;
 import :hitbox;
 import :focus;
@@ -60,7 +59,9 @@ class Div;
 template <typename E = Div>
 class Stateful;
 
-namespace detail {
+} // namespace cgui
+
+namespace cgui::detail {
 
 struct DivData {
     struct ActionBinding {
@@ -567,11 +568,11 @@ struct DivData {
             if (show_scrollbar) {
                 if (FrameInput* inp = cx.input()) {
                     if (scroll_y) {
-                        v_scrollbar_hitbox = scroll_detail::register_scrollbar_drag(*inp, bounds, active_scroll);
+                        v_scrollbar_hitbox = detail::register_scrollbar_drag(*inp, bounds, active_scroll);
                     }
                     if (scroll_x) {
                         h_scrollbar_hitbox =
-                            scroll_detail::register_horizontal_scrollbar_drag(*inp, bounds, active_scroll);
+                            detail::register_horizontal_scrollbar_drag(*inp, bounds, active_scroll);
                     }
                 }
             }
@@ -745,11 +746,11 @@ struct DivData {
         }
         if (is_scroll_container() && show_scrollbar && resolved_scroll_handle.has_value()) {
             if (style.overflow_y == Overflow::Scroll) {
-                scroll_detail::paint_vertical_scrollbar(
+                detail::paint_vertical_scrollbar(
                     bounds, *resolved_scroll_handle, v_scrollbar_hitbox, scrollbar_color, cx);
             }
             if (style.overflow_x == Overflow::Scroll) {
-                scroll_detail::paint_horizontal_scrollbar(
+                detail::paint_horizontal_scrollbar(
                     bounds, *resolved_scroll_handle, h_scrollbar_hitbox, scrollbar_color, cx);
             }
         }
@@ -780,7 +781,9 @@ struct DivData {
     }
 };
 
-} // namespace detail
+} // namespace cgui::detail
+
+export namespace cgui {
 
 class DivCommon : public Styled, public ParentElement {
 public:

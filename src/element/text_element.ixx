@@ -11,9 +11,7 @@ import :text;
 import :scene;
 import :element;
 
-export namespace cgui {
-
-namespace text_paint_detail {
+namespace cgui::detail {
 
 inline void paint_shaped_text(
     const ShapedText& shaped,
@@ -90,7 +88,9 @@ inline void paint_shaped_text(
     }
 }
 
-} // namespace text_paint_detail
+} // namespace cgui::detail
+
+export namespace cgui {
 
 class TextElement {
 public:
@@ -195,7 +195,7 @@ public:
         const std::optional<Pixels> wrap_w =
             (wrap_ || ellipsis_) ? std::optional<Pixels>{bounds.size.width} : std::nullopt;
         const auto& shaped = cx.text_system()->layout_text(text_, resolved_style_, wrap_w, cx.scale_factor(), *cx.atlas());
-        text_paint_detail::paint_shaped_text(shaped, resolved_style_, bounds, cx, false);
+        detail::paint_shaped_text(shaped, resolved_style_, bounds, cx, false);
     }
 
 private:
@@ -309,7 +309,7 @@ public:
             (wrap_ || ellipsis_) ? std::optional<Pixels>{bounds.size.width} : std::nullopt;
         const auto& shaped = cx.text_system()->layout_styled_text(
             text_, resolved_style_, highlights_, wrap_w, cx.scale_factor(), *cx.atlas());
-        text_paint_detail::paint_shaped_text(shaped, resolved_style_, bounds, cx, true);
+        detail::paint_shaped_text(shaped, resolved_style_, bounds, cx, true);
     }
 
 private:

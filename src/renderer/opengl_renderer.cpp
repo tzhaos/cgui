@@ -966,7 +966,7 @@ struct ShaderSources {
     const char* fragment;
 };
 
-constexpr std::array<ShaderSources, gpu::pipeline_count> kPipelineShaders{{
+constexpr std::array<ShaderSources, gpu::kPipelineCount> kPipelineShaders{{
     {"shadow", kShadowVs, kShadowFs},
     {"quad", kQuadVs, kQuadFs},
     {"path", kPathVs, kPathFs},
@@ -1063,7 +1063,7 @@ public:
 
         gl_.bind_vertex_array(vao_);
 
-        auto active_pipeline = gpu::pipeline_count;
+        auto active_pipeline = gpu::kPipelineCount;
         int active_blend = -1; // 0 = standard, 1 = subpixel
 
         for (std::size_t i = 0; i < frame_.draws.size(); ++i) {
@@ -1468,7 +1468,7 @@ private:
     GLuint fbo_color_tex_ = 0;
 
     gpu::Frame frame_;
-    std::array<GlPipeline, gpu::pipeline_count> pipelines_;
+    std::array<GlPipeline, gpu::kPipelineCount> pipelines_;
     std::uint64_t atlas_generation_ = 0;
     std::unordered_map<std::uint32_t, UploadedGlAtlas> uploaded_atlases_;
     std::vector<std::uint8_t> raw_readback_;

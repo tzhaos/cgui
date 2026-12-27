@@ -15,7 +15,7 @@ module;
 
 module cgui;
 
-namespace cgui::svg_detail {
+namespace cgui::detail {
 
 namespace {
 
@@ -214,4 +214,4 @@ std::vector<std::uint8_t> rasterize_svg_document_monochrome(
     return alpha;
 }
 
-} // namespace cgui::svg_detail
+} // namespace cgui::detail

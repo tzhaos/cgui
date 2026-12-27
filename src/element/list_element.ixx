@@ -7,7 +7,6 @@ import :color;
 import :app;
 import :platform;
 import :style;
-import :styled;
 import :layout;
 import :hitbox;
 import :scene;
@@ -170,7 +169,7 @@ public:
 
         if (show_scrollbar_) {
             if (FrameInput* inp = cx.input()) {
-                scrollbar_hitbox_ = scroll_detail::register_scrollbar_drag(*inp, bounds, scroll_handle_);
+                scrollbar_hitbox_ = detail::register_scrollbar_drag(*inp, bounds, scroll_handle_);
             }
         }
     }
@@ -203,7 +202,7 @@ public:
         }
 
         if (show_scrollbar_) {
-            scroll_detail::paint_vertical_scrollbar(bounds, scroll_handle_, scrollbar_hitbox_, scrollbar_color_, cx);
+            detail::paint_vertical_scrollbar(bounds, scroll_handle_, scrollbar_hitbox_, scrollbar_color_, cx);
         }
         cx.scene().pop_content_mask();
     }

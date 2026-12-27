@@ -123,7 +123,7 @@ enum class WindowAppearance : std::uint8_t {
     Light,
 };
 
-enum class RendererBackend : std::uint8_t { Automatic, D3D11, D3D12, Vulkan, OpenGL, Cpu };
+enum class RendererBackend : std::uint8_t { Auto, Vulkan, D3D11, D3D12, OpenGL, Cpu };
 
 struct BgraFrame {
     Size<DevicePixels> size{};
@@ -131,6 +131,73 @@ struct BgraFrame {
     const std::uint8_t* pixels = nullptr;
     std::optional<Bounds<DevicePixels>> damage;
 };
+
+struct SafeArea {
+    Pixels top = px(0.0f);
+    Pixels right = px(0.0f);
+    Pixels bottom = px(0.0f);
+    Pixels left = px(0.0f);
+
+    constexpr bool operator==(const SafeArea&) const noexcept = default;
+};
+
+struct ViewportMetrics {
+    Size<DevicePixels> physical_size{};
+    float device_pixel_ratio = 1.0f;
+    SafeArea safe_area{};
+
+    constexpr bool operator==(const ViewportMetrics&) const noexcept = default;
+};
+
+enum class TouchAction : std::uint8_t {
+    Down,
+    Move,
+    Up,
+    Cancel,
+};
+
+struct TouchEvent {
+    std::int32_t pointer_id = 0;
+    TouchAction action = TouchAction::Down;
+    Point<Pixels> position{};
+    Modifiers modifiers{};
+};
+
+struct HostEmbedderHooks {
+    std::function<void()> request_vsync_frame;
+    std::function<void(std::uint32_t delay_ms)> schedule_timer;
+    std::function<void(std::function<void()>)> post_to_main_thread;
+    std::function<void(std::string_view)> set_clipboard;
+    std::function<std::optional<std::string>()> get_clipboard;
+};
+
+} // namespace cgui
+
+namespace cgui::detail {
+
+inline std::mutex& host_hooks_mutex() {
+    static std::mutex m;
+    return m;
+}
+
+inline HostEmbedderHooks& host_hooks_storage() {
+    static HostEmbedderHooks hooks;
+    return hooks;
+}
+
+} // namespace cgui::detail
+
+export namespace cgui {
+
+inline void set_host_embedder_hooks(HostEmbedderHooks hooks) {
+    std::lock_guard lock(detail::host_hooks_mutex());
+    detail::host_hooks_storage() = std::move(hooks);
+}
+
+inline HostEmbedderHooks get_host_embedder_hooks() {
+    std::lock_guard lock(detail::host_hooks_mutex());
+    return detail::host_hooks_storage();
+}
 
 struct WindowOptions {
     std::string title = "cgui";
@@ -146,7 +213,7 @@ struct WindowOptions {
     std::string window_class_name;
     std::uint16_t icon_resource_id = 0;
     std::string app_user_model_id;
-    RendererBackend renderer = RendererBackend::Automatic;
+    RendererBackend renderer = RendererBackend::Auto;
 };
 
 struct FileDialogFilter {
@@ -193,7 +260,7 @@ struct WindowCallbacks {
 
 class PlatformWindow {
 public:
-    explicit PlatformWindow(RendererBackend renderer = RendererBackend::Automatic) : renderer_(renderer) {}
+    explicit PlatformWindow(RendererBackend renderer = RendererBackend::Auto) : renderer_(renderer) {}
     virtual ~PlatformWindow() = default;
 
     RendererBackend renderer_preference() const noexcept { return renderer_; }
@@ -208,6 +275,13 @@ public:
     virtual bool is_maximized() const noexcept = 0;
     virtual bool is_focused() const noexcept = 0;
     virtual bool is_in_live_resize() const noexcept { return false; }
+    virtual SafeArea safe_area() const noexcept { return {}; }
+    virtual void set_native_surface(void* native_surface, ViewportMetrics metrics) {
+        (void)native_surface;
+        (void)metrics;
+    }
+    virtual void dispatch_touch(const TouchEvent& event) { (void)event; }
+    virtual void on_vsync_frame() {}
 
     virtual void set_title(std::string_view title) = 0;
     virtual void set_cursor(CursorStyle style) = 0;

@@ -10,8 +10,16 @@ jobs:
   windows-x64:
     runs-on: windows-latest
     steps:
+      - name: Checkout cstd
+        uses: actions/checkout@v4
+        with:
+          repository: tzhaos/cstd
+          path: cstd
+
       - name: Checkout cgui
         uses: actions/checkout@v4
+        with:
+          path: cgui
 
       - name: Setup MSVC
         uses: ilammy/msvc-dev-cmd@v1
@@ -23,10 +31,13 @@ jobs:
         with:
           xmake-version: latest
 
-      - name: Configure (Release)
+      - name: Configure & build cgui & examples (/W4 /permissive-)
+        working-directory: cgui
         shell: pwsh
-        run: xmake f -p windows -a x64 -m release -y
-
-      - name: Build cgui & examples (/W4 /permissive-)
-        shell: pwsh
-        run: xmake build -y -a
+        run: |
+          xmake f -p windows -a x64 -m release -y
+          xmake build cgui
+          xmake build 01_hello_quads
+          xmake build 02_flexbox_layout
+          xmake build 03_text_and_icons
+          xmake build 04_interactive_and_virtual_list

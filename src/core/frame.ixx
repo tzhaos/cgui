@@ -4,7 +4,7 @@ import std;
 
 import :slot_map;
 
-export namespace cgui::detail {
+namespace cgui::detail {
 
 enum class FrameRequest : std::uint8_t { Idle, Paint, Render };
 

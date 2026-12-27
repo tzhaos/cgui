@@ -2,12 +2,13 @@ module;
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <execution>
 #include <functional>
 #include <memory>
+#include <thread>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -21,8 +22,8 @@ namespace {
 using Box = Bounds<ScaledPixels>;
 using Radii = Corners<ScaledPixels>;
 using Pixel = std::uint32_t;
-constexpr int tile_side = 64;
-constexpr float byte_scale = 1.0f / 255.0f;
+constexpr int kTileSide = 64;
+constexpr float kByteScale = 1.0f / 255.0f;
 
 struct PixelRect {
     int left;
@@ -361,14 +362,14 @@ public:
         if constexpr (mono) {
             const float upper = start[0] + (end[0] - start[0]) * weight_x;
             const float lower = start[below] + (end[below] - start[below]) * weight_x;
-            return (upper + (lower - upper) * weight_y) * byte_scale;
+            return (upper + (lower - upper) * weight_y) * kByteScale;
         } else {
             return mix(mix(color(start), color(end), weight_x), mix(color(start + below), color(end + below), weight_x), weight_y);
         }
     }
 
     static Rgba color(const std::uint8_t* bytes) {
-        return {bytes[2] * byte_scale, bytes[1] * byte_scale, bytes[0] * byte_scale, bytes[3] * byte_scale};
+        return {bytes[2] * kByteScale, bytes[1] * kByteScale, bytes[0] * kByteScale, bytes[3] * kByteScale};
     }
 
     const std::uint8_t* row(int index) const { return origin_ + index * stride_; }
@@ -396,7 +397,7 @@ void paint_mono(Surface surface, PixelRect area, const MonochromeSprite& sprite,
         const auto* mask = aligned ? texture.row(line - static_cast<int>(top)) : nullptr;
         for (int column = area.left; column < area.right; ++column) {
             const float horizontal = static_cast<float>(column) + 0.5f;
-            const float coverage = aligned ? mask[column - static_cast<int>(left)] * byte_scale :
+            const float coverage = aligned ? mask[column - static_cast<int>(left)] * kByteScale :
                 texture.sample<true>((horizontal - left) * scale_x, (vertical - top) * scale_y);
             source_over(row[column], color, coverage * clip.coverage(horizontal, vertical));
         }
@@ -411,7 +412,7 @@ struct GammaRamp {
         if (exponent == gamma) return;
         exponent = gamma;
         for (std::size_t index = 0; index < values.size(); ++index) {
-            values[index] = std::pow(static_cast<float>(index) * byte_scale, gamma);
+            values[index] = std::pow(static_cast<float>(index) * kByteScale, gamma);
         }
     }
 };
@@ -572,11 +573,11 @@ public:
         const int width = size.width.value;
         const int height = size.height.value;
         pixels_.resize(static_cast<std::size_t>(width) * height);
-        columns_ = (width + tile_side - 1) / tile_side;
-        tiles_.reserve(static_cast<std::size_t>(columns_) * ((height + tile_side - 1) / tile_side));
-        for (int top = 0; top < height; top += tile_side) {
-            for (int left = 0; left < width; left += tile_side) {
-                tiles_.push_back({{left, top, std::min(left + tile_side, width), std::min(top + tile_side, height)}, {}, {}});
+        columns_ = (width + kTileSide - 1) / kTileSide;
+        tiles_.reserve(static_cast<std::size_t>(columns_) * ((height + kTileSide - 1) / kTileSide));
+        for (int top = 0; top < height; top += kTileSide) {
+            for (int left = 0; left < width; left += kTileSide) {
+                tiles_.push_back({{left, top, std::min(left + kTileSide, width), std::min(top + kTileSide, height)}, {}, {}});
             }
         }
     }
@@ -608,9 +609,35 @@ public:
             for (auto command : tile.current) items_[command].render(surface, tile.bounds);
         };
         if (dirty_.size() >= 128) {
-            std::for_each(std::execution::par, dirty_.begin(), dirty_.end(), render);
+            const unsigned int hw = std::thread::hardware_concurrency();
+            const std::size_t worker_count = std::min<std::size_t>(
+                dirty_.size() / 32,
+                hw > 1u ? static_cast<std::size_t>(hw) : 1u);
+            if (worker_count > 1) {
+                std::atomic<std::size_t> next_cursor{0};
+                const std::size_t total = dirty_.size();
+                constexpr std::size_t kTileChunkSize = 8;
+                auto worker = [&]() {
+                    for (;;) {
+                        const std::size_t begin = next_cursor.fetch_add(kTileChunkSize, std::memory_order_relaxed);
+                        if (begin >= total) break;
+                        const std::size_t end = std::min(begin + kTileChunkSize, total);
+                        for (std::size_t i = begin; i < end; ++i) {
+                            render(dirty_[i]);
+                        }
+                    }
+                };
+                std::vector<std::jthread> workers;
+                workers.reserve(worker_count - 1);
+                for (std::size_t w = 1; w < worker_count; ++w) {
+                    workers.emplace_back(worker);
+                }
+                worker();
+            } else {
+                for (const auto index : dirty_) render(index);
+            }
         } else {
-            std::for_each(dirty_.begin(), dirty_.end(), render);
+            for (const auto index : dirty_) render(index);
         }
         for (auto& tile : tiles_) tile.previous.swap(tile.current);
         previous_.swap(items_);
@@ -635,7 +662,7 @@ public:
 private:
     BgraFrame frame() const {
         return {size_, static_cast<std::uint32_t>(size_.width.value) * 4u,
-                reinterpret_cast<const std::uint8_t*>(pixels_.data())};
+                reinterpret_cast<const std::uint8_t*>(pixels_.data()), std::nullopt};
     }
 
     template <typename Item>
@@ -664,8 +691,8 @@ private:
         }
         const auto index = items_.size();
         items_.push_back({item, area, page});
-        for (int line = area.top / tile_side; line <= (area.bottom - 1) / tile_side; ++line) {
-            for (int column = area.left / tile_side; column <= (area.right - 1) / tile_side; ++column) {
+        for (int line = area.top / kTileSide; line <= (area.bottom - 1) / kTileSide; ++line) {
+            for (int column = area.left / kTileSide; column <= (area.right - 1) / kTileSide; ++column) {
                 auto& tile = tiles_[static_cast<std::size_t>(line) * columns_ + column];
                 if constexpr (std::is_same_v<Item, Quad>) {
                     if (!item.has_gradient && item.background.a == 1.0f && !item.border_widths.any_positive() &&

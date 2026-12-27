@@ -67,7 +67,7 @@ public:
 
     void begin_frame() {
         if (fresh_) {
-            limit_ = std::max(default_limit, allocated_bytes_ + allocated_bytes_ / 4);
+            limit_ = std::max(kDefaultLimit, allocated_bytes_ + allocated_bytes_ / 4);
             fresh_ = false;
         } else if (allocated_bytes_ > limit_) {
             clear();
@@ -217,8 +217,8 @@ private:
         return false;
     }
 
-    static constexpr std::size_t default_limit = 64 * 1024 * 1024;
-    std::size_t limit_ = default_limit;
+    static constexpr std::size_t kDefaultLimit = 64 * 1024 * 1024;
+    std::size_t limit_ = kDefaultLimit;
     std::size_t allocated_bytes_ = 0;
     bool fresh_ = true;
     std::int32_t page_size_ = 1024;

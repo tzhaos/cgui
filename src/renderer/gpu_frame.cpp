@@ -21,7 +21,7 @@ import :renderer;
 
 namespace cgui::gpu {
 
-inline constexpr std::size_t pipeline_count = static_cast<std::size_t>(PrimitiveKind::ExternalTexture) + 1;
+inline constexpr std::size_t kPipelineCount = static_cast<std::size_t>(PrimitiveKind::ExternalTexture) + 1;
 
 constexpr std::size_t align_up(std::size_t value, std::size_t alignment) noexcept {
     return (value + alignment - 1) & ~(alignment - 1);
@@ -106,7 +106,7 @@ struct Stream {
     }
 };
 
-using Streams = std::array<Stream, pipeline_count>;
+using Streams = std::array<Stream, kPipelineCount>;
 
 class Frame {
 public:

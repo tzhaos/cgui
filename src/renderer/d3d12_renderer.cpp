@@ -14,7 +14,7 @@ module;
 #include <vector>
 
 #include "graphics_library.hpp"
-#include "gui_dxil.hpp"
+#include "cgui_dxil.hpp"
 
 module cgui;
 import :gpu_frame;
@@ -25,10 +25,10 @@ namespace {
 using Microsoft::WRL::ComPtr;
 using directx::require_success;
 
-constexpr UINT frame_count = 2;
-constexpr auto color_format = DXGI_FORMAT_B8G8R8A8_UNORM;
-constexpr auto command_type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-constexpr UINT global_words = sizeof(gpu::Globals) / sizeof(std::uint32_t);
+constexpr UINT kFrameCount = 2;
+constexpr auto kColorFormat = DXGI_FORMAT_B8G8R8A8_UNORM;
+constexpr auto kCommandType = D3D12_COMMAND_LIST_TYPE_DIRECT;
+constexpr UINT kGlobalWords = sizeof(gpu::Globals) / sizeof(std::uint32_t);
 
 struct AtlasResource {
     ComPtr<ID3D12Resource> image;
@@ -98,16 +98,16 @@ public:
         const auto create = runtime.resolve<decltype(&D3D12CreateDevice)>("D3D12CreateDevice");
         require_success(create(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device_)), "D3D12CreateDevice");
         D3D12_COMMAND_QUEUE_DESC desc{};
-        desc.Type = command_type;
+        desc.Type = kCommandType;
         require_success(device_->CreateCommandQueue(&desc, IID_PPV_ARGS(&queue_)), "CreateCommandQueue");
         require_success(device_->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence_)), "CreateFence");
         for (auto& slot : slots_) {
-            require_success(device_->CreateCommandAllocator(command_type, IID_PPV_ARGS(&slot.commands)), "CreateCommandAllocator");
+            require_success(device_->CreateCommandAllocator(kCommandType, IID_PPV_ARGS(&slot.commands)), "CreateCommandAllocator");
         }
-        require_success(device_->CreateCommandList(0, command_type, slots_[0].commands.Get(), nullptr,
+        require_success(device_->CreateCommandList(0, kCommandType, slots_[0].commands.Get(), nullptr,
                                                     IID_PPV_ARGS(&list_)), "CreateCommandList");
         require_success(list_->Close(), "Close");
-        rtv_heap_ = make_heap(D3D12_DESCRIPTOR_HEAP_TYPE_RTV, frame_count);
+        rtv_heap_ = make_heap(D3D12_DESCRIPTOR_HEAP_TYPE_RTV, kFrameCount);
         rtv_stride_ = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
         srv_stride_ = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         sampler_stride_ = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
@@ -141,7 +141,7 @@ public:
         width_ = width;
         height_ = height;
         if (swapchain_) {
-            require_success(swapchain_->ResizeBuffers(frame_count, width_, height_, color_format, 0), "ResizeBuffers");
+            require_success(swapchain_->ResizeBuffers(kFrameCount, width_, height_, kColorFormat, 0), "ResizeBuffers");
         }
         create_targets();
     }
@@ -178,7 +178,7 @@ public:
         list_->SetGraphicsRootSignature(signature_.Get());
         ID3D12DescriptorHeap* heaps[]{slot.textures.Get(), samplers_.Get()};
         list_->SetDescriptorHeaps(2, heaps);
-        std::size_t active = gpu::pipeline_count;
+        std::size_t active = gpu::kPipelineCount;
         for (const auto& draw : frame_.draws) {
             if (active != draw.pipeline()) {
                 active = draw.pipeline();
@@ -186,7 +186,7 @@ public:
                 list_->SetGraphicsRootShaderResourceView(1, slot.upload->GetGPUVirtualAddress() + slot.resident[active].offset);
             }
             const auto globals = draw.globals(width_, height_);
-            list_->SetGraphicsRoot32BitConstants(0, global_words, &globals, 0);
+            list_->SetGraphicsRoot32BitConstants(0, kGlobalWords, &globals, 0);
             if (draw.page || draw.external) bind_texture(slot, draw, page_count);
             list_->DrawInstanced(draw.vertices, draw.instances, 0, 0);
         }
@@ -205,7 +205,7 @@ public:
         }
         begin(slot);
         const auto source = subresource(slot.target.Get());
-        const auto destination = placed(readback_.Get(), 0, color_format, width_, height_, pitch);
+        const auto destination = placed(readback_.Get(), 0, kColorFormat, width_, height_, pitch);
         transition(slot.target.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
         list_->CopyTextureRegion(&destination, 0, 0, 0, &source, nullptr);
         transition(slot.target.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -284,10 +284,10 @@ private:
         DXGI_SWAP_CHAIN_DESC1 desc{};
         desc.Width = width_;
         desc.Height = height_;
-        desc.Format = color_format;
+        desc.Format = kColorFormat;
         desc.SampleDesc.Count = 1;
         desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-        desc.BufferCount = frame_count;
+        desc.BufferCount = kFrameCount;
         desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
         desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
         ComPtr<IDXGISwapChain1> swapchain;
@@ -304,12 +304,12 @@ private:
     }
 
     void create_targets() {
-        for (UINT index = 0; index < (swapchain_ ? frame_count : 1u); ++index) {
+        for (UINT index = 0; index < (swapchain_ ? kFrameCount : 1u); ++index) {
             auto& target = slots_[index].target;
             if (swapchain_) {
                 require_success(swapchain_->GetBuffer(index, IID_PPV_ARGS(&target)), "GetBuffer");
             } else {
-                auto desc = texture_desc(width_, height_, color_format);
+                auto desc = texture_desc(width_, height_, kColorFormat);
                 desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
                 target = make_resource(desc, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_RENDER_TARGET);
             }
@@ -322,7 +322,7 @@ private:
         const D3D12_DESCRIPTOR_RANGE sampler{D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, 1, 0, 0, 0};
         D3D12_ROOT_PARAMETER params[4]{};
         params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-        params[0].Constants = {0, 0, global_words};
+        params[0].Constants = {0, 0, kGlobalWords};
         params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
         params[1].Descriptor = {0, 0};
         params[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
@@ -365,7 +365,7 @@ private:
         desc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
         desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
         desc.NumRenderTargets = 1;
-        desc.RTVFormats[0] = color_format;
+        desc.RTVFormats[0] = kColorFormat;
         desc.SampleDesc.Count = 1;
         desc.SampleMask = 0xFFFFFFFFu;
         auto& blend = desc.BlendState.RenderTarget[0];
@@ -407,7 +407,7 @@ private:
     void upload_texture(FrameSlot& slot, const gpu::AtlasCopy& copy) {
         const auto& page = *copy.page;
         auto& entry = pages_[page.id];
-        const auto format = page.kind == AtlasKind::Monochrome ? DXGI_FORMAT_R8_UNORM : color_format;
+        const auto format = page.kind == AtlasKind::Monochrome ? DXGI_FORMAT_R8_UNORM : kColorFormat;
         if (!entry.image) {
             const auto desc = texture_desc(page.width, page.height, format);
             entry.image = make_resource(desc, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COPY_DEST);
@@ -469,8 +469,8 @@ private:
     ComPtr<ID3D12DescriptorHeap> samplers_;
     ComPtr<ID3D12DescriptorHeap> rtv_heap_;
     ComPtr<ID3D12Resource> readback_;
-    std::array<ComPtr<ID3D12PipelineState>, gpu::pipeline_count> pipelines_;
-    std::array<FrameSlot, frame_count> slots_;
+    std::array<ComPtr<ID3D12PipelineState>, gpu::kPipelineCount> pipelines_;
+    std::array<FrameSlot, kFrameCount> slots_;
     std::vector<AtlasResource> pages_;
     gpu::Frame frame_;
     std::uint64_t sequence_ = 0;

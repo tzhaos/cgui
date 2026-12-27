@@ -126,7 +126,7 @@ struct Point {
     T y{};
 
     constexpr Point() noexcept = default;
-    constexpr Point(T x_, T y_) noexcept : x(x_), y(y_) {}
+    constexpr Point(T x_val, T y_val) noexcept : x(x_val), y(y_val) {}
 
     constexpr Point operator+(const Point& rhs) const noexcept { return Point{x + rhs.x, y + rhs.y}; }
     constexpr Point operator-(const Point& rhs) const noexcept { return Point{x - rhs.x, y - rhs.y}; }
@@ -190,7 +190,7 @@ struct Bounds {
     Size<T> size{};
 
     constexpr Bounds() noexcept = default;
-    constexpr Bounds(Point<T> origin_, Size<T> size_) noexcept : origin(origin_), size(size_) {}
+    constexpr Bounds(Point<T> rect_origin, Size<T> rect_size) noexcept : origin(rect_origin), size(rect_size) {}
 
     static constexpr Bounds from_corners(Point<T> top_left, Point<T> bottom_right) noexcept {
         const T w = bottom_right.x > top_left.x ? (bottom_right.x - top_left.x) : T{};

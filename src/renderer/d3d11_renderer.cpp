@@ -17,7 +17,7 @@ module;
 #include <vector>
 
 #include "graphics_library.hpp"
-#include "gui_dxbc.hpp"
+#include "cgui_dxbc.hpp"
 
 module cgui;
 import :gpu_frame;
@@ -201,7 +201,7 @@ public:
         context_->RSSetState(rasterizer_state_.Get());
         context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         context_->IASetInputLayout(nullptr);
-        auto last_pipeline = gpu::pipeline_count;
+        auto last_pipeline = gpu::kPipelineCount;
         for (std::size_t index = 0; index < frame_.draws.size(); ++index) {
             const auto& draw = frame_.draws[index];
             const auto& pipeline = pipelines_[draw.pipeline()];
@@ -214,9 +214,9 @@ public:
                 context_->OMSetBlendState(subpixel ? subpixel_blend_state_.Get() : blend_state_.Get(), nullptr, 0xFFFFFFFFu);
                 last_pipeline = draw.pipeline();
             }
-            const UINT first = static_cast<UINT>(index * constants_per_draw);
-            context_->VSSetConstantBuffers1(0, 1, globals_cb_.GetAddressOf(), &first, &constants_per_draw);
-            context_->PSSetConstantBuffers1(0, 1, globals_cb_.GetAddressOf(), &first, &constants_per_draw);
+            const UINT first = static_cast<UINT>(index * kConstantsPerDraw);
+            context_->VSSetConstantBuffers1(0, 1, globals_cb_.GetAddressOf(), &first, &kConstantsPerDraw);
+            context_->PSSetConstantBuffers1(0, 1, globals_cb_.GetAddressOf(), &first, &kConstantsPerDraw);
             if (draw.page || draw.external) {
                 auto* texture = draw.external ? static_cast<ID3D11ShaderResourceView*>(draw.external->native_srv)
                                               : sync_atlas_texture(*draw.page);
@@ -416,15 +416,15 @@ private:
         }
     }
 
-    static constexpr UINT constants_per_draw = 16;
-    static constexpr UINT globals_stride = constants_per_draw * 16;
+    static constexpr UINT kConstantsPerDraw = 16;
+    static constexpr UINT kGlobalsStride = kConstantsPerDraw * 16;
 
     void upload_globals() {
         if (frame_.draws.empty()) return;
         if (frame_.draws.size() > globals_capacity_) {
             globals_capacity_ = std::max<std::size_t>(frame_.draws.size(), std::max<std::size_t>(32, globals_capacity_ * 2));
             D3D11_BUFFER_DESC desc{};
-            desc.ByteWidth = static_cast<UINT>(globals_capacity_ * globals_stride);
+            desc.ByteWidth = static_cast<UINT>(globals_capacity_ * kGlobalsStride);
             desc.Usage = D3D11_USAGE_DYNAMIC;
             desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
             desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
@@ -434,7 +434,7 @@ private:
         require_success(context_->Map(globals_cb_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped), "Map(globals)");
         for (std::size_t index = 0; index < frame_.draws.size(); ++index) {
             const auto globals = frame_.draws[index].globals(width_, height_);
-            std::memcpy(static_cast<std::uint8_t*>(mapped.pData) + index * globals_stride, &globals, sizeof(globals));
+            std::memcpy(static_cast<std::uint8_t*>(mapped.pData) + index * kGlobalsStride, &globals, sizeof(globals));
         }
         context_->Unmap(globals_cb_.Get(), 0);
     }
@@ -503,7 +503,7 @@ private:
     gpu::Frame frame_;
     std::vector<DrawKey> last_draws_;
     gpu::Float4 last_clear_{};
-    std::array<Pipeline, gpu::pipeline_count> pipelines_;
+    std::array<Pipeline, gpu::kPipelineCount> pipelines_;
     std::uint64_t atlas_generation_ = 0;
     std::unordered_map<std::uint32_t, UploadedAtlasTexture> uploaded_atlases_;
     RenderStats stats_{};

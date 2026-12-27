@@ -1,6 +1,11 @@
+/build/
 build/
+/dist/
+/.xmake*/
 .xmake/
 .vs/
+.codex-runs/
+*.log
 *.obj
 *.pdb
 *.ilk

@@ -6,7 +6,6 @@ import :geometry;
 import :color;
 import :style;
 import :platform;
-import :styled;
 import :layout;
 import :atlas;
 import :hitbox;
@@ -21,7 +20,15 @@ enum class SvgFillRule : std::uint8_t {
     EvenOdd = 1,
 };
 
-namespace svg_detail {
+using SvgRasterizer = std::function<bool(
+    std::string_view svg_xml,
+    std::int32_t width,
+    std::int32_t height,
+    std::vector<std::uint8_t>& out_pbgra)>;
+
+} // namespace cgui
+
+namespace cgui::detail {
 
 struct Vec2 {
     float x = 0.0f;
@@ -258,9 +265,9 @@ inline ParsedSvgPath parse_svg_path(std::string_view d) {
             const Vec2 p1 = rel ? Vec2{cur.x + x1, cur.y + y1} : Vec2{x1, y1};
             const Vec2 p2 = rel ? Vec2{cur.x + x2, cur.y + y2} : Vec2{x2, y2};
             Vec2 prev = p0;
-            constexpr int steps = 10;
-            for (int s = 1; s <= steps; ++s) {
-                const float t = static_cast<float>(s) / static_cast<float>(steps);
+            constexpr int kQuadBezierSteps = 10;
+            for (int s = 1; s <= kQuadBezierSteps; ++s) {
+                const float t = static_cast<float>(s) / static_cast<float>(kQuadBezierSteps);
                 const float u = 1.0f - t;
                 const Vec2 pt{
                     u * u * p0.x + 2.0f * u * t * p1.x + t * t * p2.x,
@@ -281,9 +288,9 @@ inline ParsedSvgPath parse_svg_path(std::string_view d) {
             const Vec2 p2 = rel ? Vec2{cur.x + x2, cur.y + y2} : Vec2{x2, y2};
             const Vec2 p3 = rel ? Vec2{cur.x + x3, cur.y + y3} : Vec2{x3, y3};
             Vec2 prev = p0;
-            constexpr int steps = 12;
-            for (int s = 1; s <= steps; ++s) {
-                const float t = static_cast<float>(s) / static_cast<float>(steps);
+            constexpr int kCubicBezierSteps = 12;
+            for (int s = 1; s <= kCubicBezierSteps; ++s) {
+                const float t = static_cast<float>(s) / static_cast<float>(kCubicBezierSteps);
                 const float u = 1.0f - t;
                 const Vec2 pt{
                     u * u * u * p0.x + 3.0f * u * u * t * p1.x + 3.0f * u * t * t * p2.x + t * t * t * p3.x,
@@ -440,6 +447,16 @@ inline std::vector<std::uint8_t> rasterize_svg_path(
     return buf;
 }
 
+inline std::mutex& svg_rasterizer_mutex() {
+    static std::mutex m;
+    return m;
+}
+
+inline SvgRasterizer& svg_rasterizer_storage() {
+    static SvgRasterizer fn;
+    return fn;
+}
+
 std::vector<std::uint8_t> rasterize_svg_document_polychrome(
     std::string_view svg_xml,
     std::int32_t w,
@@ -450,7 +467,19 @@ std::vector<std::uint8_t> rasterize_svg_document_monochrome(
     std::int32_t w,
     std::int32_t h);
 
-} // namespace svg_detail
+} // namespace cgui::detail
+
+export namespace cgui {
+
+inline void set_svg_rasterizer(SvgRasterizer rasterizer) {
+    std::lock_guard lock(detail::svg_rasterizer_mutex());
+    detail::svg_rasterizer_storage() = std::move(rasterizer);
+}
+
+inline SvgRasterizer get_svg_rasterizer() {
+    std::lock_guard lock(detail::svg_rasterizer_mutex());
+    return detail::svg_rasterizer_storage();
+}
 
 class SvgElement : public Styled {
 public:
@@ -537,7 +566,7 @@ public:
         const std::uint32_t angle_step = static_cast<std::uint32_t>(std::lround(norm_turns * 60.0f)) % 60u;
         const float quantized_rad = (static_cast<float>(angle_step) / 60.0f) * kTwoPi;
 
-        const std::uint64_t h1 = svg_detail::hash_bytes(path_d_) ^ std::bit_cast<std::uint32_t>(viewbox_);
+        const std::uint64_t h1 = detail::hash_bytes(path_d_) ^ std::bit_cast<std::uint32_t>(viewbox_);
         const std::uint64_t fill_bits =
             (filled_ ? 0x8000000000000000ull : 0ull) ^
             (static_cast<std::uint64_t>(static_cast<std::uint8_t>(fill_rule_)) << 58);
@@ -553,7 +582,7 @@ public:
         if (const auto existing = cx.atlas()->get(key)) {
             tile = *existing;
         } else {
-            const auto pixels = svg_detail::rasterize_svg_path(
+            const auto pixels = detail::rasterize_svg_path(
                 path_d_, viewbox_, filled_, fill_rule_, stroke_width_, quantized_rad, pw, ph);
             tile = cx.atlas()->insert(key, AtlasKind::Monochrome, {DevicePixels{pw}, DevicePixels{ph}}, pixels);
         }
@@ -647,7 +676,7 @@ public:
         const std::int32_t ph =
             std::max<std::int32_t>(1, static_cast<std::int32_t>(std::lround(scaled.size.height.value)));
 
-        const std::uint64_t h1 = svg_detail::hash_bytes(svg_xml_) ^ 0x5356475F444F435FuLL;
+        const std::uint64_t h1 = detail::hash_bytes(svg_xml_) ^ 0x5356475F444F435FuLL;
         const std::uint64_t mode_bit = (mode_ == SvgColorMode::Polychrome) ? (1ull << 62) : 0ull;
         const std::uint64_t h2 =
             mode_bit ^
@@ -660,7 +689,7 @@ public:
             if (const auto existing = cx.atlas()->get(key)) {
                 tile = *existing;
             } else {
-                const auto bgra = svg_detail::rasterize_svg_document_polychrome(svg_xml_, pw, ph);
+                const auto bgra = detail::rasterize_svg_document_polychrome(svg_xml_, pw, ph);
                 if (!bgra.empty()) {
                     tile = cx.atlas()->insert(key, AtlasKind::Polychrome, {DevicePixels{pw}, DevicePixels{ph}}, bgra);
                 }
@@ -678,7 +707,7 @@ public:
             if (const auto existing = cx.atlas()->get(key)) {
                 tile = *existing;
             } else {
-                const auto alpha = svg_detail::rasterize_svg_document_monochrome(svg_xml_, pw, ph);
+                const auto alpha = detail::rasterize_svg_document_monochrome(svg_xml_, pw, ph);
                 if (!alpha.empty()) {
                     tile = cx.atlas()->insert(key, AtlasKind::Monochrome, {DevicePixels{pw}, DevicePixels{ph}}, alpha);
                 }

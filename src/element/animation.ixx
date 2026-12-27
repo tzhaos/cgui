@@ -78,8 +78,6 @@ struct Animation {
     Animation() = default;
     explicit Animation(std::chrono::milliseconds dur) : duration(dur) {}
 
-    static Animation new_(std::chrono::milliseconds dur) { return Animation{dur}; }
-
     Animation repeat() const {
         Animation copy = *this;
         copy.oneshot = false;
@@ -93,7 +91,9 @@ struct Animation {
     }
 };
 
-namespace detail {
+} // namespace cgui
+
+namespace cgui::detail {
 
 struct AnimationClockState {
     bool initialized = false;
@@ -157,7 +157,9 @@ inline void step_critically_damped_spring(
 bool window_animations_enabled(const Window& window) noexcept;
 bool window_is_live_resizing(const Window& window) noexcept;
 
-} // namespace detail
+} // namespace cgui::detail
+
+export namespace cgui {
 
 float animate_float(
     Window& window,

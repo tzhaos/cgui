@@ -19,7 +19,7 @@ struct Length {
     LengthUnit unit = LengthUnit::Auto;
     float value = 0.0f;
 
-    static constexpr Length auto_() noexcept { return Length{LengthUnit::Auto, 0.0f}; }
+    static constexpr Length automatic() noexcept { return Length{LengthUnit::Auto, 0.0f}; }
     static constexpr Length px(float v) noexcept { return Length{LengthUnit::Px, v}; }
     static constexpr Length px(Pixels p) noexcept { return Length{LengthUnit::Px, p.value}; }
     static constexpr Length rem(float v) noexcept { return Length{LengthUnit::Rem, v}; }
@@ -357,7 +357,7 @@ public:
     decltype(auto) flex_auto(this Self&& self) noexcept {
         self.style().flex_grow = 1.0f;
         self.style().flex_shrink = 1.0f;
-        self.style().flex_basis = Length::auto_();
+        self.style().flex_basis = Length::automatic();
         return std::forward<Self>(self);
     }
 
@@ -365,7 +365,7 @@ public:
     decltype(auto) flex_none(this Self&& self) noexcept {
         self.style().flex_grow = 0.0f;
         self.style().flex_shrink = 0.0f;
-        self.style().flex_basis = Length::auto_();
+        self.style().flex_basis = Length::automatic();
         return std::forward<Self>(self);
     }
 
@@ -491,7 +491,7 @@ public:
 
     template <typename Self>
     decltype(auto) w_auto(this Self&& self) noexcept {
-        return std::forward<Self>(self).w(Length::auto_());
+        return std::forward<Self>(self).w(Length::automatic());
     }
 
     template <typename Self>
@@ -507,7 +507,7 @@ public:
 
     template <typename Self>
     decltype(auto) h_auto(this Self&& self) noexcept {
-        return std::forward<Self>(self).h(Length::auto_());
+        return std::forward<Self>(self).h(Length::automatic());
     }
 
     template <typename Self>
@@ -892,13 +892,13 @@ public:
         return std::forward<Self>(self).m(Length::px(v));
     }
 
-    template <typename Self> decltype(auto) m_auto(this Self&& self) noexcept { return std::forward<Self>(self).m(Length::auto_()); }
-    template <typename Self> decltype(auto) mx_auto(this Self&& self) noexcept { return std::forward<Self>(self).mx(Length::auto_()); }
-    template <typename Self> decltype(auto) my_auto(this Self&& self) noexcept { return std::forward<Self>(self).my(Length::auto_()); }
-    template <typename Self> decltype(auto) mt_auto(this Self&& self) noexcept { return std::forward<Self>(self).mt(Length::auto_()); }
-    template <typename Self> decltype(auto) mr_auto(this Self&& self) noexcept { return std::forward<Self>(self).mr(Length::auto_()); }
-    template <typename Self> decltype(auto) mb_auto(this Self&& self) noexcept { return std::forward<Self>(self).mb(Length::auto_()); }
-    template <typename Self> decltype(auto) ml_auto(this Self&& self) noexcept { return std::forward<Self>(self).ml(Length::auto_()); }
+    template <typename Self> decltype(auto) m_auto(this Self&& self) noexcept { return std::forward<Self>(self).m(Length::automatic()); }
+    template <typename Self> decltype(auto) mx_auto(this Self&& self) noexcept { return std::forward<Self>(self).mx(Length::automatic()); }
+    template <typename Self> decltype(auto) my_auto(this Self&& self) noexcept { return std::forward<Self>(self).my(Length::automatic()); }
+    template <typename Self> decltype(auto) mt_auto(this Self&& self) noexcept { return std::forward<Self>(self).mt(Length::automatic()); }
+    template <typename Self> decltype(auto) mr_auto(this Self&& self) noexcept { return std::forward<Self>(self).mr(Length::automatic()); }
+    template <typename Self> decltype(auto) mb_auto(this Self&& self) noexcept { return std::forward<Self>(self).mb(Length::automatic()); }
+    template <typename Self> decltype(auto) ml_auto(this Self&& self) noexcept { return std::forward<Self>(self).ml(Length::automatic()); }
 
     template <typename Self> decltype(auto) m_0(this Self&& self) noexcept { return std::forward<Self>(self).m(Length::px(0.0f)); }
     template <typename Self> decltype(auto) m_1(this Self&& self) noexcept { return std::forward<Self>(self).m(rems(0.25f)); }
@@ -1418,7 +1418,7 @@ private:
     StyleRefinementData data_{};
 };
 
-inline void StyleRefinementData_refine_from(StyleRefinementData& dst, const StyleRefinement& src) {
+inline void refine_style_data(StyleRefinementData& dst, const StyleRefinement& src) {
     dst.refine(src.data());
 }
 
@@ -1453,19 +1453,19 @@ struct Style {
 
     float flex_grow = 0.0f;
     float flex_shrink = 1.0f;
-    Length flex_basis = Length::auto_();
+    Length flex_basis = Length::automatic();
 
-    Length width = Length::auto_();
-    Length height = Length::auto_();
-    Length min_width = Length::auto_();
-    Length min_height = Length::auto_();
-    Length max_width = Length::auto_();
-    Length max_height = Length::auto_();
+    Length width = Length::automatic();
+    Length height = Length::automatic();
+    Length min_width = Length::automatic();
+    Length min_height = Length::automatic();
+    Length max_width = Length::automatic();
+    Length max_height = Length::automatic();
 
     Length gap_row = Length::px(0.0f);
     Length gap_column = Length::px(0.0f);
 
-    Edges<Length> inset{Length::auto_(), Length::auto_(), Length::auto_(), Length::auto_()};
+    Edges<Length> inset{Length::automatic(), Length::automatic(), Length::automatic(), Length::automatic()};
     Edges<Length> margin{Length::px(0.0f), Length::px(0.0f), Length::px(0.0f), Length::px(0.0f)};
     Edges<Length> padding{Length::px(0.0f), Length::px(0.0f), Length::px(0.0f), Length::px(0.0f)};
     Edges<Pixels> border_widths{};

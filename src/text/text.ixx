@@ -112,6 +112,58 @@ public:
     virtual void clear_cache() = 0;
 };
 
+struct ExternalGlyphBitmap {
+    Size<DevicePixels> size{};
+    Point<ScaledPixels> bearing{};
+    float advance = 0.0f;
+    AtlasKind kind = AtlasKind::Monochrome;
+    std::vector<std::uint8_t> pixels;
+};
+
+struct ExternalTextRasterizer {
+    std::function<bool(
+        std::string_view text,
+        const TextStyle& style,
+        std::optional<Pixels> wrap_width,
+        float scale_factor,
+        TextureAtlas& atlas,
+        ShapedText& out_shaped)> layout_and_rasterize;
+
+    std::function<bool(
+        char32_t codepoint,
+        const TextStyle& style,
+        float scale_factor,
+        ExternalGlyphBitmap& out_glyph)> rasterize_glyph;
+};
+
+} // namespace cgui
+
+namespace cgui::detail {
+
+inline std::mutex& external_rasterizer_mutex() {
+    static std::mutex m;
+    return m;
+}
+
+inline ExternalTextRasterizer& external_rasterizer_storage() {
+    static ExternalTextRasterizer rasterizer;
+    return rasterizer;
+}
+
+} // namespace cgui::detail
+
+export namespace cgui {
+
+inline void set_external_text_rasterizer(ExternalTextRasterizer rasterizer) {
+    std::lock_guard lock(detail::external_rasterizer_mutex());
+    detail::external_rasterizer_storage() = std::move(rasterizer);
+}
+
+inline ExternalTextRasterizer get_external_text_rasterizer() {
+    std::lock_guard lock(detail::external_rasterizer_mutex());
+    return detail::external_rasterizer_storage();
+}
+
 std::unique_ptr<TextSystem> create_text_system();
 
 } // namespace cgui

@@ -66,7 +66,9 @@ private:
     std::function<void()> unsubscribe_;
 };
 
-namespace detail {
+} // namespace cgui
+
+namespace cgui::detail {
 
 template <typename Win, typename V>
 void attach_window_root_view(Win& win, const Entity<V>& root) {
@@ -78,8 +80,8 @@ struct EntityToken {
     std::function<void(EntityId)> on_drop;
 
     EntityToken() = default;
-    EntityToken(EntityId id_, std::function<void(EntityId)> on_drop_)
-        : id(id_), on_drop(std::move(on_drop_)) {}
+    EntityToken(EntityId entity_id, std::function<void(EntityId)> drop_callback)
+        : id(entity_id), on_drop(std::move(drop_callback)) {}
 
     EntityToken(const EntityToken&) = delete;
     EntityToken& operator=(const EntityToken&) = delete;
@@ -93,7 +95,9 @@ struct EntityToken {
     }
 };
 
-} // namespace detail
+} // namespace cgui::detail
+
+export namespace cgui {
 
 template <typename T>
 class WeakEntity {

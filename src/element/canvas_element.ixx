@@ -1,4 +1,4 @@
-export module cgui:canvas;
+export module cgui:canvas_element;
 
 import std;
 
@@ -7,7 +7,6 @@ import :color;
 import :app;
 import :platform;
 import :style;
-import :styled;
 import :layout;
 import :hitbox;
 import :text;

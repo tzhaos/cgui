@@ -80,7 +80,9 @@ private:
     std::shared_ptr<State> state_;
 };
 
-namespace scroll_detail {
+} // namespace cgui
+
+namespace cgui::detail {
 
 struct ScrollbarGeometry {
     bool visible = false;
@@ -165,7 +167,7 @@ inline void paint_vertical_scrollbar(
     thumb.corner_radii = Corners<ScaledPixels>::all(Pixels{thumb_w * 0.5f}.scale(scale));
     if (custom_color.has_value()) {
         const float alpha = hovered ? std::min(1.0f, custom_color->a * 1.45f) : custom_color->a;
-        thumb.background = custom_color->alpha(alpha).to_rgba();
+        thumb.background = custom_color->with_alpha(alpha).to_rgba();
     } else {
         thumb.background = hovered ? Rgba{0.58f, 0.62f, 0.70f, 0.62f} : Rgba{0.58f, 0.62f, 0.70f, 0.38f};
     }
@@ -196,13 +198,11 @@ inline void paint_horizontal_scrollbar(
     thumb.corner_radii = Corners<ScaledPixels>::all(Pixels{thumb_h * 0.5f}.scale(scale));
     if (custom_color.has_value()) {
         const float alpha = hovered ? std::min(1.0f, custom_color->a * 1.45f) : custom_color->a;
-        thumb.background = custom_color->alpha(alpha).to_rgba();
+        thumb.background = custom_color->with_alpha(alpha).to_rgba();
     } else {
         thumb.background = hovered ? Rgba{0.58f, 0.62f, 0.70f, 0.62f} : Rgba{0.58f, 0.62f, 0.70f, 0.38f};
     }
     cx.scene().insert_quad(thumb);
 }
 
-} // namespace scroll_detail
-
-} // namespace cgui
+} // namespace cgui::detail

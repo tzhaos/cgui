@@ -263,7 +263,7 @@ float animate_presence(
     return result;
 }
 
-namespace scroll_detail {
+namespace detail {
 
 namespace {
 
@@ -395,6 +395,6 @@ HitboxId register_horizontal_scrollbar_drag(
     return track_hit;
 }
 
-} // namespace scroll_detail
+} // namespace detail
 
 } // namespace cgui

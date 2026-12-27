@@ -205,7 +205,9 @@ concept ElementLike = requires(T& elem, Bounds<Pixels> bounds, FrameContext& cx)
     { elem.paint(bounds, cx) } -> std::same_as<void>;
 };
 
-namespace detail {
+} // namespace cgui
+
+namespace cgui::detail {
 
 inline FrameArena*& tls_frame_arena() noexcept {
     static thread_local FrameArena* current = nullptr;
@@ -220,7 +222,9 @@ struct is_entity_handle<Entity<V>> : std::true_type {
     using value_type = V;
 };
 
-} // namespace detail
+} // namespace cgui::detail
+
+export namespace cgui {
 
 class ScopedFrameArena {
 public:
@@ -304,13 +308,13 @@ private:
 
     template <typename T>
     static const VTable& vtable_for() noexcept {
-        static constexpr VTable vt{
+        static constexpr VTable kVTable{
             [](void* p, FrameContext& cx) -> LayoutId { return static_cast<T*>(p)->request_layout(cx); },
             [](void* p, Bounds<Pixels> b, FrameContext& cx) { static_cast<T*>(p)->prepaint(b, cx); },
             [](void* p, Bounds<Pixels> b, FrameContext& cx) { static_cast<T*>(p)->paint(b, cx); },
             [](void* p) noexcept { delete static_cast<T*>(p); },
         };
-        return vt;
+        return kVTable;
     }
 
     void reset() noexcept {
