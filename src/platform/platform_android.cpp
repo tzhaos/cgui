@@ -68,7 +68,8 @@ public:
 
     void set_native_surface(void* native_surface, ViewportMetrics metrics) override {
         auto* next_window = static_cast<ANativeWindow*>(native_surface);
-        if (next_window != native_window_) {
+        const bool window_changed = (next_window != native_window_);
+        if (window_changed) {
             if (next_window) {
                 ANativeWindow_acquire(next_window);
             }
@@ -87,18 +88,12 @@ public:
             metrics.device_pixel_ratio = metrics_.device_pixel_ratio > 0.0f ? metrics_.device_pixel_ratio : 1.0f;
         }
 
-        const bool changed = (metrics != metrics_);
+        const bool geometry_changed =
+            (metrics.physical_size != metrics_.physical_size) ||
+            (std::abs(metrics.device_pixel_ratio - metrics_.device_pixel_ratio) > 1e-4f);
         metrics_ = metrics;
 
-        if (native_window_ && !metrics_.physical_size.is_empty()) {
-            ANativeWindow_setBuffersGeometry(
-                native_window_,
-                metrics_.physical_size.width.value,
-                metrics_.physical_size.height.value,
-                WINDOW_FORMAT_RGBA_8888);
-        }
-
-        if (changed && callbacks_.on_resize) {
+        if ((window_changed || geometry_changed) && callbacks_.on_resize) {
             callbacks_.on_resize(content_size(), scale_factor());
         }
     }
