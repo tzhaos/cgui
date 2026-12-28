@@ -202,6 +202,11 @@ public:
     }
 
     void on_vsync_frame() override;
+    void on_timer_fired() override {
+        if (callbacks_.on_timer) {
+            callbacks_.on_timer();
+        }
+    }
 
     void set_title(std::string_view title) override { title_ = std::string{title}; }
     void set_cursor(CursorStyle) override {}
@@ -383,6 +388,9 @@ AndroidWindow::AndroidWindow(AndroidPlatform& platform, const WindowOptions& opt
 
 void AndroidWindow::on_vsync_frame() {
     platform_.drain_foreground_tasks();
+    if (callbacks_.on_timer) {
+        callbacks_.on_timer();
+    }
     if (frame_requested_.exchange(false, std::memory_order_acq_rel) && callbacks_.on_request_frame) {
         callbacks_.on_request_frame();
     }

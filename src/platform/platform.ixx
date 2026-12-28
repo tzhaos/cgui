@@ -282,6 +282,7 @@ public:
     }
     virtual void dispatch_touch(const TouchEvent& event) { (void)event; }
     virtual void on_vsync_frame() {}
+    virtual void on_timer_fired() {}
 
     virtual void set_title(std::string_view title) = 0;
     virtual void set_cursor(CursorStyle style) = 0;
