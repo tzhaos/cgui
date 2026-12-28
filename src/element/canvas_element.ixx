@@ -112,30 +112,8 @@ public:
     }
 
     void stroke_line(Point<Pixels> a, Point<Pixels> b, Pixels thickness, Hsla color) {
-        const float scale = cx_.scale_factor();
-        const float ax = a.x.value * scale;
-        const float ay = a.y.value * scale;
-        const float bx = b.x.value * scale;
-        const float by = b.y.value * scale;
-        const float dx = bx - ax;
-        const float dy = by - ay;
-        const float len = std::hypot(dx, dy);
-        if (len < 1e-4f) {
-            return;
-        }
-        const float half_t = std::max(0.5f, thickness.value * scale * 0.5f);
-        const float nx = (-dy / len) * half_t;
-        const float ny = (dx / len) * half_t;
-        const Rgba col = color.to_rgba();
-
-        const PathVertex v0{{ScaledPixels{ax + nx}, ScaledPixels{ay + ny}}, col};
-        const PathVertex v1{{ScaledPixels{ax - nx}, ScaledPixels{ay - ny}}, col};
-        const PathVertex v2{{ScaledPixels{bx - nx}, ScaledPixels{by - ny}}, col};
-        const PathVertex v3{{ScaledPixels{bx + nx}, ScaledPixels{by + ny}}, col};
-
-        Path path;
-        path.vertices = {v0, v1, v2, v0, v2, v3};
-        cx_.scene().insert_path(std::move(path));
+        const std::array<Point<Pixels>, 2> pts{a, b};
+        stroke_polyline(pts, thickness, color);
     }
 
     void stroke_dashed_line(
@@ -169,31 +147,217 @@ public:
             return;
         }
         const float scale = cx_.scale_factor();
-        const float half_t = std::max(0.5f, thickness.value * scale * 0.5f);
-        const Rgba col = color.to_rgba();
+        const float stroke_px = std::max(0.05f, thickness.value * scale);
+        constexpr float kAaWidth = 1.0f;
+
+        Rgba core_col = color.to_rgba();
+        float core_half = 0.0f;
+        float outer_half = 0.0f;
+        if (stroke_px >= kAaWidth) {
+            core_half = (stroke_px - kAaWidth) * 0.5f;
+            outer_half = core_half + kAaWidth;
+        } else {
+            core_half = 0.0f;
+            outer_half = 0.5f * (stroke_px + kAaWidth);
+            core_col.a *= std::clamp(stroke_px / kAaWidth, 0.0f, 1.0f);
+        }
+        if (core_col.a <= 1e-4f) {
+            return;
+        }
+        const Rgba zero_col{core_col.r, core_col.g, core_col.b, 0.0f};
+
+        struct Vec2 {
+            float x = 0.0f;
+            float y = 0.0f;
+        };
+        std::vector<Vec2> pts;
+        pts.reserve(points.size());
+        for (const auto& pt : points) {
+            const Vec2 v{pt.x.value * scale, pt.y.value * scale};
+            if (!pts.empty()) {
+                const float dx = v.x - pts.back().x;
+                const float dy = v.y - pts.back().y;
+                if (dx * dx + dy * dy < 1e-4f) {
+                    continue;
+                }
+            }
+            pts.push_back(v);
+        }
+        if (pts.size() < 2) {
+            return;
+        }
+
+        const std::size_t seg_count = pts.size() - 1;
+        std::vector<Vec2> normals;
+        normals.reserve(seg_count);
+        for (std::size_t i = 0; i < seg_count; ++i) {
+            const float dx = pts[i + 1].x - pts[i].x;
+            const float dy = pts[i + 1].y - pts[i].y;
+            const float len = std::hypot(dx, dy);
+            normals.push_back(len > 1e-5f ? Vec2{-dy / len, dx / len} : Vec2{0.0f, 1.0f});
+        }
+
+        auto make_v = [](Vec2 p, Rgba c) noexcept -> PathVertex {
+            return PathVertex{{ScaledPixels{p.x}, ScaledPixels{p.y}}, c};
+        };
 
         Path path;
-        path.vertices.reserve((points.size() - 1) * 6);
-        for (std::size_t i = 0; i + 1 < points.size(); ++i) {
-            const float ax = points[i].x.value * scale;
-            const float ay = points[i].y.value * scale;
-            const float bx = points[i + 1].x.value * scale;
-            const float by = points[i + 1].y.value * scale;
-            const float dx = bx - ax;
-            const float dy = by - ay;
-            const float len = std::hypot(dx, dy);
-            if (len < 1e-4f) {
-                continue;
+        const bool has_core = core_half > 1e-3f;
+        path.vertices.reserve(seg_count * (has_core ? 18u : 12u) + 96u);
+
+        auto push_quad = [&](Vec2 a, Rgba ca, Vec2 b, Rgba cb, Vec2 c, Rgba cc, Vec2 d, Rgba cd) {
+            const PathVertex va = make_v(a, ca);
+            const PathVertex vb = make_v(b, cb);
+            const PathVertex vc = make_v(c, cc);
+            const PathVertex vd = make_v(d, cd);
+            path.vertices.insert(path.vertices.end(), {va, vb, vc, va, vc, vd});
+        };
+
+        auto push_cap = [&](Vec2 center, Vec2 dir_out, Vec2 nrm) {
+            constexpr int kCapSteps = 6;
+            const float step_ang = std::numbers::pi_v<float> / static_cast<float>(kCapSteps);
+            auto cap_dir = [&](int k) noexcept -> Vec2 {
+                const float ang = -0.5f * std::numbers::pi_v<float> + step_ang * static_cast<float>(k);
+                const float ca = std::cos(ang);
+                const float sa = std::sin(ang);
+                return Vec2{dir_out.x * ca + nrm.x * sa, dir_out.y * ca + nrm.y * sa};
+            };
+            Vec2 d0 = cap_dir(0);
+            for (int k = 1; k <= kCapSteps; ++k) {
+                const Vec2 d1 = cap_dir(k);
+                const Vec2 c0{center.x + d0.x * core_half, center.y + d0.y * core_half};
+                const Vec2 c1{center.x + d1.x * core_half, center.y + d1.y * core_half};
+                const Vec2 o0{center.x + d0.x * outer_half, center.y + d0.y * outer_half};
+                const Vec2 o1{center.x + d1.x * outer_half, center.y + d1.y * outer_half};
+                if (has_core) {
+                    path.vertices.insert(path.vertices.end(),
+                                         {make_v(center, core_col), make_v(c0, core_col), make_v(c1, core_col)});
+                }
+                push_quad(c0, core_col, o0, zero_col, o1, zero_col, c1, core_col);
+                d0 = d1;
             }
-            const float nx = (-dy / len) * half_t;
-            const float ny = (dx / len) * half_t;
-            const PathVertex v0{{ScaledPixels{ax + nx}, ScaledPixels{ay + ny}}, col};
-            const PathVertex v1{{ScaledPixels{ax - nx}, ScaledPixels{ay - ny}}, col};
-            const PathVertex v2{{ScaledPixels{bx - nx}, ScaledPixels{by - ny}}, col};
-            const PathVertex v3{{ScaledPixels{bx + nx}, ScaledPixels{by + ny}}, col};
-            path.vertices.insert(path.vertices.end(), {v0, v1, v2, v0, v2, v3});
+        };
+
+        // Precompute miter/bevel vertex offsets at each polyline point.
+        struct JoinOffsets {
+            Vec2 in_core_l{};
+            Vec2 in_core_r{};
+            Vec2 in_out_l{};
+            Vec2 in_out_r{};
+            Vec2 out_core_l{};
+            Vec2 out_core_r{};
+            Vec2 out_out_l{};
+            Vec2 out_out_r{};
+            bool beveled = false;
+        };
+        std::vector<JoinOffsets> joins(pts.size());
+        auto set_straight = [&](JoinOffsets& j, Vec2 p, Vec2 n) noexcept {
+            j.in_core_l = j.out_core_l = {p.x + n.x * core_half, p.y + n.y * core_half};
+            j.in_core_r = j.out_core_r = {p.x - n.x * core_half, p.y - n.y * core_half};
+            j.in_out_l = j.out_out_l = {p.x + n.x * outer_half, p.y + n.y * outer_half};
+            j.in_out_r = j.out_out_r = {p.x - n.x * outer_half, p.y - n.y * outer_half};
+        };
+
+        set_straight(joins.front(), pts.front(), normals.front());
+        set_straight(joins.back(), pts.back(), normals.back());
+
+        constexpr float kMinMiterDot = -0.35f; // Bevel only on sharp bends (> ~110 deg)
+        for (std::size_t i = 1; i + 1 < pts.size(); ++i) {
+            const Vec2 p = pts[i];
+            const Vec2 n0 = normals[i - 1];
+            const Vec2 n1 = normals[i];
+            const float dot = n0.x * n1.x + n0.y * n1.y;
+            if (dot >= kMinMiterDot) {
+                const float inv = 1.0f / (1.0f + dot);
+                const Vec2 m{(n0.x + n1.x) * inv, (n0.y + n1.y) * inv};
+                joins[i].in_core_l = joins[i].out_core_l = {p.x + m.x * core_half, p.y + m.y * core_half};
+                joins[i].in_core_r = joins[i].out_core_r = {p.x - m.x * core_half, p.y - m.y * core_half};
+                joins[i].in_out_l = joins[i].out_out_l = {p.x + m.x * outer_half, p.y + m.y * outer_half};
+                joins[i].in_out_r = joins[i].out_out_r = {p.x - m.x * outer_half, p.y - m.y * outer_half};
+            } else {
+                joins[i].beveled = true;
+                joins[i].in_core_l = {p.x + n0.x * core_half, p.y + n0.y * core_half};
+                joins[i].in_core_r = {p.x - n0.x * core_half, p.y - n0.y * core_half};
+                joins[i].in_out_l = {p.x + n0.x * outer_half, p.y + n0.y * outer_half};
+                joins[i].in_out_r = {p.x - n0.x * outer_half, p.y - n0.y * outer_half};
+                joins[i].out_core_l = {p.x + n1.x * core_half, p.y + n1.y * core_half};
+                joins[i].out_core_r = {p.x - n1.x * core_half, p.y - n1.y * core_half};
+                joins[i].out_out_l = {p.x + n1.x * outer_half, p.y + n1.y * outer_half};
+                joins[i].out_out_r = {p.x - n1.x * outer_half, p.y - n1.y * outer_half};
+            }
         }
+
+        // Emit continuous AA ribbon for each segment plus bevel bridges where needed.
+        for (std::size_t i = 0; i < seg_count; ++i) {
+            const auto& a = joins[i];
+            const auto& b = joins[i + 1];
+            if (has_core) {
+                push_quad(a.out_core_l, core_col, a.out_core_r, core_col, b.in_core_r, core_col, b.in_core_l, core_col);
+            }
+            push_quad(a.out_out_l, zero_col, a.out_core_l, core_col, b.in_core_l, core_col, b.in_out_l, zero_col);
+            push_quad(a.out_core_r, core_col, a.out_out_r, zero_col, b.in_out_r, zero_col, b.in_core_r, core_col);
+
+            if (i + 1 < seg_count && joins[i + 1].beveled) {
+                const auto& j = joins[i + 1];
+                const Vec2 p = pts[i + 1];
+                const Vec2 n0 = normals[i];
+                const Vec2 n1 = normals[i + 1];
+                const float cross = n0.x * n1.y - n0.y * n1.x;
+                if (cross > 0.0f) {
+                    if (has_core) {
+                        path.vertices.insert(path.vertices.end(),
+                                             {make_v(p, core_col), make_v(j.in_core_r, core_col), make_v(j.out_core_r, core_col)});
+                    }
+                    push_quad(j.in_core_r, core_col, j.in_out_r, zero_col, j.out_out_r, zero_col, j.out_core_r, core_col);
+                } else {
+                    if (has_core) {
+                        path.vertices.insert(path.vertices.end(),
+                                             {make_v(p, core_col), make_v(j.in_core_l, core_col), make_v(j.out_core_l, core_col)});
+                    }
+                    push_quad(j.in_out_l, zero_col, j.in_core_l, core_col, j.out_core_l, core_col, j.out_out_l, zero_col);
+                }
+            }
+        }
+
+        // Round AA end caps at start and end.
+        const Vec2 n_start = normals.front();
+        const Vec2 dir_start{-n_start.y, n_start.x}; // points backward along -tangent
+        push_cap(pts.front(), dir_start, n_start);
+
+        const Vec2 n_end = normals.back();
+        const Vec2 dir_end{n_end.y, -n_end.x}; // points forward along +tangent
+        push_cap(pts.back(), dir_end, n_end);
+
         cx_.scene().insert_path(std::move(path));
+    }
+
+    void stroke_arc(
+        Point<Pixels> center,
+        Pixels radius,
+        float start_rad,
+        float sweep_rad,
+        Pixels thickness,
+        Hsla color,
+        int segments = 0) {
+        const float r = radius.value;
+        if (r <= 0.25f || std::abs(sweep_rad) < 1e-4f) {
+            return;
+        }
+        const float scale = cx_.scale_factor();
+        const float arc_len_px = std::abs(sweep_rad) * r * scale;
+        const int steps = (segments > 0)
+                              ? std::clamp(segments, 4, 128)
+                              : std::clamp(static_cast<int>(std::ceil(arc_len_px / 2.5f)), 12, 72);
+        std::vector<Point<Pixels>> pts;
+        pts.reserve(static_cast<std::size_t>(steps) + 1u);
+        for (int i = 0; i <= steps; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(steps);
+            const float ang = start_rad + sweep_rad * t;
+            pts.push_back(Point<Pixels>{
+                px(center.x.value + std::cos(ang) * r),
+                px(center.y.value + std::sin(ang) * r)});
+        }
+        stroke_polyline(pts, thickness, color);
     }
 
     void fill_area_under_polyline(
@@ -207,18 +371,27 @@ public:
         const float scale = cx_.scale_factor();
         const float base_y = baseline_y.value * scale;
         const Rgba c_top = top_color.to_rgba();
+        const Rgba c_top_zero{c_top.r, c_top.g, c_top.b, 0.0f};
         const Rgba c_bot = bottom_color.to_rgba();
 
         Path path;
-        path.vertices.reserve((points.size() - 1) * 6);
+        path.vertices.reserve((points.size() - 1) * 12);
         for (std::size_t i = 0; i + 1 < points.size(); ++i) {
-            const PathVertex t0{
-                {ScaledPixels{points[i].x.value * scale}, ScaledPixels{points[i].y.value * scale}}, c_top};
-            const PathVertex t1{
-                {ScaledPixels{points[i + 1].x.value * scale}, ScaledPixels{points[i + 1].y.value * scale}}, c_top};
-            const PathVertex b0{{ScaledPixels{points[i].x.value * scale}, ScaledPixels{base_y}}, c_bot};
-            const PathVertex b1{{ScaledPixels{points[i + 1].x.value * scale}, ScaledPixels{base_y}}, c_bot};
+            const float x0 = points[i].x.value * scale;
+            const float y0 = points[i].y.value * scale;
+            const float x1 = points[i + 1].x.value * scale;
+            const float y1 = points[i + 1].y.value * scale;
+
+            const PathVertex t0{{ScaledPixels{x0}, ScaledPixels{y0}}, c_top};
+            const PathVertex t1{{ScaledPixels{x1}, ScaledPixels{y1}}, c_top};
+            const PathVertex b0{{ScaledPixels{x0}, ScaledPixels{base_y}}, c_bot};
+            const PathVertex b1{{ScaledPixels{x1}, ScaledPixels{base_y}}, c_bot};
             path.vertices.insert(path.vertices.end(), {t0, t1, b1, t0, b1, b0});
+
+            // 1px vertical AA feather above the top contour for smooth curve fills.
+            const PathVertex f0{{ScaledPixels{x0}, ScaledPixels{y0 - 1.0f}}, c_top_zero};
+            const PathVertex f1{{ScaledPixels{x1}, ScaledPixels{y1 - 1.0f}}, c_top_zero};
+            path.vertices.insert(path.vertices.end(), {f0, f1, t1, f0, t1, t0});
         }
         cx_.scene().insert_path(std::move(path));
     }
