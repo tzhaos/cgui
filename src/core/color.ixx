@@ -104,6 +104,15 @@ struct Hsla {
 
     constexpr Hsla mix(Hsla other, float t) const noexcept {
         const float u = std::clamp(t, 0.0f, 1.0f);
+        if (a <= 1e-6f && other.a > 1e-6f) {
+            return Hsla{other.h, other.s, other.l, std::clamp(other.a * u, 0.0f, 1.0f)};
+        }
+        if (other.a <= 1e-6f && a > 1e-6f) {
+            return Hsla{h, s, l, std::clamp(a * (1.0f - u), 0.0f, 1.0f)};
+        }
+        if (a <= 1e-6f && other.a <= 1e-6f) {
+            return Hsla{other.h, other.s, other.l, 0.0f};
+        }
         const bool a_gray = s <= 1e-6f;
         const bool b_gray = other.s <= 1e-6f;
         float hh = h;
